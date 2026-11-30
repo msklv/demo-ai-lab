@@ -42,7 +42,7 @@ GPU на выносном подключении — ноябрь 2026, [HARDWAR
 | Инференс | GPUStack 2.2.3 на RTX 5070 Ti 16 ГБ, OpenAI-совместимый `api.`; модели — hostPath |
 | Вход | Higress, пара k8s-02/03, VIP `.230`; снаружи — внешняя VM (`haproxy :443`, TLS passthrough, SNI) → SSH-hop |
 | Наружу | `llm-svc.`: JWT → DLP → страж → DeepSeek → лимиты токенов |
-| Сервисы | `owu.` чат, `rag.` RAGFlow, `doc.` Docling+MCP, `spk.` транскрибация, `ysrch.` поиск, `mcp.` каталог, `hm.`/`dsh.` агенты |
+| Сервисы | `owu.` чат, `rag.` RAGFlow, `doc.` Docling+MCP, `spk.` транскрибация, `ysrch` поиск (MCP, без внешнего имени), `mcp.` каталог, `hm.`/`dsh.` агенты |
 | SSO | Keycloak `auth.` — все сервисы, кроме OSS-сборки RAGFlow |
 
 Детали — [ARCHITECTURE.md](architecture/ARCHITECTURE.md)
@@ -60,15 +60,17 @@ GPU на выносном подключении — ноябрь 2026, [HARDWAR
 
 ```hosts
 # адрес — ingress-VIP стенда в его LAN (.230); в другой сети адрес стенда другой, и в
-# репозиторий он не попадает (HYGIENE.md: внешние адреса не публикуем)
+# репозиторий он не попадает (HYGIENE.md: внешние адреса не публикуем).
+# Ниже — только то, что открывает участнику показа: служебные UI (`argo`, `hgc`, `mon`, `lng`)
+# работают только из LAN, их адреса и гейты — `architecture/endpoints.md`
 192.168.10.230 demo-ai-lab.ru owu.demo-ai-lab.ru rag.demo-ai-lab.ru doc.demo-ai-lab.ru spk.demo-ai-lab.ru
 192.168.10.230 api.demo-ai-lab.ru auth.demo-ai-lab.ru llm.demo-ai-lab.ru llm-svc.demo-ai-lab.ru mcp.demo-ai-lab.ru
-192.168.10.230 echo.demo-ai-lab.ru ysrch.demo-ai-lab.ru hm.demo-ai-lab.ru dsh.demo-ai-lab.ru argo.demo-ai-lab.ru hgc.demo-ai-lab.ru mon.demo-ai-lab.ru
+192.168.10.230 echo.demo-ai-lab.ru hm.demo-ai-lab.ru dsh.demo-ai-lab.ru
 
 # IPv6 гасим: иначе клиент возьмёт A из hosts, а AAAA из публичного DNS и уйдёт мимо стенда
 :: demo-ai-lab.ru owu.demo-ai-lab.ru rag.demo-ai-lab.ru doc.demo-ai-lab.ru spk.demo-ai-lab.ru
 :: api.demo-ai-lab.ru auth.demo-ai-lab.ru llm.demo-ai-lab.ru llm-svc.demo-ai-lab.ru mcp.demo-ai-lab.ru
-:: echo.demo-ai-lab.ru ysrch.demo-ai-lab.ru hm.demo-ai-lab.ru dsh.demo-ai-lab.ru argo.demo-ai-lab.ru hgc.demo-ai-lab.ru mon.demo-ai-lab.ru
+:: echo.demo-ai-lab.ru hm.demo-ai-lab.ru dsh.demo-ai-lab.ru
 ```
 
 `::` — не адрес стенда, а подавление AAAA: клиент остаётся на IPv4 из hosts. На macOS после правки —
