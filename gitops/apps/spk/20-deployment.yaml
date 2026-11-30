@@ -56,11 +56,12 @@ spec:
               value: "https://spk.demo-ai-lab.ru/auth/sso/callback"
             - name: SSO_AUTO_REGISTER
               value: "true"
-            # false: локальный вход по паролю (bootstrap-админ `admin`) остаётся запасным входом
-            # на демо — решение владельца 28.10.2026. При true форма /login отключена и единственный
-            # путь в приложение — Keycloak (так было до правки, вопреки строке в спеке).
+            # true: единственный путь в приложение — Keycloak (решение владельца 2026-11-30).
+            # При false остаётся локальная форма /login по email/паролю (bootstrap-админ) —
+            # она и была «запасным входом» до этой правки. Цена: при недоступном Keycloak
+            # войти нельзя ничем, кроме восстановления доступа к IdP.
             - name: SSO_DISABLE_PASSWORD_LOGIN
-              value: "false"
+              value: "true"
             - name: SESSION_COOKIE_SECURE
               value: "true"
             # Перед приложением ОДИН прокси — Higress (envoy), он сам дописывает X-Forwarded-For.
