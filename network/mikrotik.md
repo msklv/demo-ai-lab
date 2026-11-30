@@ -2,8 +2,9 @@
 
 > Рецепт для повторения: шлюз LAN `192.168.10.0/24`, LAG до коммутатора, NAT, ingress-VIP `.230`,
 > изоляция от сети площадки, Wi-Fi. Сверено на живом стенде (`gw-demo-ai-lab`, RouterOS **7.25.1**,
-> 2026-11-19): REST + SSH `print` для порядка правил (`.id` в REST — порядок **создания**, не
-> исполнения). Секретов (admin, PSK, MAC, адреса uplink) здесь нет — свои значения в разделе 5.
+> 2026-11-19; Wi-Fi и резервный аплинк — 2026-11-30): REST + SSH `print` для порядка правил
+> (`.id` в REST — порядок **создания**, не исполнения). Секретов (admin, PSK, MAC, адреса uplink)
+> здесь нет — свои значения в разделе 5.
 > Карта сети — `network/map.md`.
 
 ## 1. Железо
@@ -18,7 +19,9 @@
 ## 2. Схема
 
 - `ether1` — **WAN** (uplink площадки, адрес по DHCP; свои адреса не публикуем);
-- `bridge` — LAN `192.168.10.1/24`; порты: `ether2–ether6`, `sfp1`, `wifi1`, `bond1`;
+- `wifi1` — **WAN-резерв**: `station` к хотспоту телефона, в бридже нет (§3.8);
+- `wifi3` — AP демо-сети, `master-interface=wifi1` — единственный Wi-Fi в бридже;
+- `bridge` — LAN `192.168.10.1/24`; порты: `ether2–ether6`, `sfp1`, `bond1`, `wifi3`;
 - `bond1` = `ether7`+`ether8` (`balance-xor`) → коммутатор, порты 7–8; ноды и консоль — за
   коммутатором/по Wi-Fi; backend `10.20.20.0/26` — на вторых интерфейсах нод, роутер вне её.
 
@@ -57,9 +60,12 @@
 /interface bridge port add bridge=bridge interface=ether5 comment=defconf
 /interface bridge port add bridge=bridge interface=ether6 comment=defconf
 /interface bridge port add bridge=bridge interface=sfp1 comment=defconf
-/interface bridge port add bridge=bridge interface=wifi1 comment=defconf
+/interface bridge port add bridge=bridge interface=wifi3 comment=defconf
 /interface bridge port add bridge=bridge interface=bond1 comment=defconf
 ```
+
+`wifi1` в бридж **не** входит: он WAN-станция к телефону (§3.8), AP демо-сети — виртуальный `wifi3`
+на нём.
 
 ### 3.5 DHCP и DNS
 
@@ -117,8 +123,11 @@ lease выжигает `address`/`server`/`mac-address` (поломка видн
 # ОБЯЗАТЕЛЬНЫЙ спутник dstnat: возвратный путь. Ставится ПЕРЕД правилом изоляции
 # (isolate: stand LAN -> uplink, см. 3.7), иначе ответы VIP клиентам из uplink режутся:
 # SYN доходит, VIP отвечает, клиент видит таймаут (conntrack: syn-recv, orig 1 / repl 7).
+# Обе сети аплинка — в одном адрес-листе (сеть площадки + подсеть хотспота телефона, §3.8):
+/ip firewall address-list add list=uplink-subnets address=<site-subnet>
+/ip firewall address-list add list=uplink-subnets address=172.20.10.0/24 comment="хотспот телефона"
 /ip firewall filter add chain=forward action=accept in-interface-list=LAN \
-    dst-address=<uplink-subnet> connection-nat-state=dstnat \
+    dst-address-list=uplink-subnets connection-nat-state=dstnat \
     comment="port-forward: return path ingress-VIP -> uplink clients"
 ```
 
@@ -138,7 +147,7 @@ mangle — раньше filter; `fasttrack-connection` выводит соеди
 ([Firewall](https://help.mikrotik.com/docs/spaces/ROS/pages/250708066/Firewall),
 [Packet Flow](https://help.mikrotik.com/docs/spaces/ROS/pages/328227/Packet+Flow+in+RouterOS)).
 Фактический порядок снят по SSH `/ip firewall filter print without-paging` (7.25.1, 2026-11-19):
-⚠️ `.id` из REST — порядок **создания**. `LAN` = `bridge`, `WAN` = `ether1`.
+⚠️ `.id` из REST — порядок **создания**. `LAN` = `bridge`, `WAN` = `ether1` + `wifi1` (резерв, §3.8).
 
 **input** (6 правил, в порядке исполнения):
 
@@ -156,8 +165,8 @@ mangle — раньше filter; `fasttrack-connection` выводит соеди
 | # | Правило | Замечание |
 |---|---|---|
 | 1 | `passthrough` «special dummy rule» | косметика: на ней видны счётчики fasttrack. Пропускает пакет дальше |
-| 2 | **accept `connection-nat-state=dstnat`** `in-interface-list=LAN` `dst-address=<uplink-subnet>` | **возвратный путь проброса** (§3.6): именно это правило спасает ответы ingress-VIP клиентам uplink |
-| 3 | **drop `dst-address=<uplink-subnet>`** `in-interface-list=LAN` `out-interface-list=WAN` | изоляция стенда от сети площадки. Стоит **сразу после** возвратного пути — в этом и весь смысл порядка |
+| 2 | **accept `connection-nat-state=dstnat`** `in-interface-list=LAN` `dst-address-list=uplink-subnets` | **возвратный путь проброса** (§3.6): именно это правило спасает ответы ingress-VIP клиентам uplink |
+| 3 | **drop `dst-address-list=uplink-subnets`** `in-interface-list=LAN` `out-interface-list=WAN` | изоляция стенда от сети площадки **и** от клиентов хотспота (§3.8). Стоит **сразу после** возвратного пути — в этом и весь смысл порядка |
 | 4–5 | accept ipsec-политик in/out | |
 | 6 | `fasttrack-connection` `established,related` | совпавшее соединение дальше по forward не идёт; поэтому правила 1–5 «видят» трафик, а 7+ для fasttrack'нутых — нет |
 | 7 | accept `established,related,untracked` | |
@@ -171,18 +180,48 @@ dstnat-ответов (правило №2). `raw`/`mangle` — только з�
 «Web 443»/«Web 80» сняты 2026-11-19 (проброс от них не зависел); ICMP поднят выше drop; в filter
 16 правил вместо 18.
 
-### 3.8 Wi-Fi (встроенный AP)
+### 3.8 Wi-Fi: AP демо-сети + резервный аплинк через телефон
+
+Одно радио 2.4 ГГц (L009) несёт две роли: физический `wifi1` — **станция к хотспоту телефона**
+(резервный WAN), виртуальный `wifi3` на нём — **AP демо-сети** (LAN).
 
 ```
+/interface wifi security add name=sec-iphone authentication-types=wpa2-psk,wpa3-psk passphrase=<PHONE_HOTSPOT_PSK>
+/interface wifi set wifi1 configuration.mode=station .ssid=<PHONE_HOTSPOT_SSID> \
+    configuration.country=<COUNTRY_CODE> security=sec-iphone
 /interface wifi security add name=sec1 authentication-types=wpa2-psk,wpa3-psk passphrase=<YOUR_WIFI_PSK>
-/interface wifi set wifi1 configuration.mode=ap configuration.ssid=<YOUR_SSID> \
-    configuration.country=<YOUR_COUNTRY_CODE> security=sec1
+/interface wifi add name=wifi3 master-interface=wifi1 configuration.mode=ap \
+    configuration.ssid=<YOUR_SSID> security=sec1
+/interface list member add list=WAN interface=wifi1
+/ip dhcp-client add name=client1 interface=wifi1 add-default-route=yes \
+    default-route-distance=5 use-peer-dns=yes
 ```
 
-SSID и PSK демо-сети — публичные: SSID — бренд конференции, PSK — в `README.md` («Подключение»),
-источник значения — `inventory.local.md`; после мероприятия PSK меняется.
-Country code: для РФ — `ru` (в живом стенде стоял `us` — для 2.4GHz это не критично, но
-ставится код своей страны).
+| Интерфейс | Роль | Режим | В бридже | В `WAN` |
+|---|---|---|---|---|
+| `wifi1` | резервный аплинк через телефон | `station` → SSID хотспота | нет | да |
+| `wifi3` | AP демо-сети `7llm-cases-hl++` | `ap`, `master-interface=wifi1` | да | нет |
+
+SSID и PSK демо-сети — публичные (SSID — бренд конференции, PSK — в `README.md`); SSID/PSK хотспота
+и источник значений — `inventory.local.md`. Country code — свой (`ru`); в живом стенде стоит `us`,
+для 2.4 ГГц это не критично.
+
+**Резерв — эксепшен-путь, переключает человек. Автоматики нет и не планируется** (ни `netwatch`,
+ни `scheduler` — проверено 2026-11-30). Порядок, когда канала площадки нет (`ether1` link down,
+`/ip dhcp-client … ether1` → `stopped`):
+
+1. включить «Режим модема» на телефоне рядом с роутером — станция сканирует сама и цепляется
+   (2026-11-30 18:23: станция `authorized` → лиз `172.20.10.x` → default route active, интернет
+   из LAN пошёл без правок конфига); форс-переподключение — `wifi1 disabled=yes` → `no`;
+2. приёмка: `registration-table` → `authorized` + signal, `ip dhcp-client` → `bound`,
+   `ip route` → default, `ping 8.8.8.8` **с роутера** (LAN→интернет — ещё `curl` из пода);
+3. обратно на канал площадки — тоже руками: выключить модем, поднять `ether1`.
+
+Что ломается вместе с резервом: пока `wifi1` не авторизован, **`wifi3` не вещает** (виртуальный AP
+живёт на станции) — без канала и без телефона LAN доступен только по Ethernet. Телефон вправе
+сдёрнуть клиента (`disconnected, reason code 3`) — эфир пропадает до возврата хотспота; `monitor
+wifi1 once` → `state: scanning` = хотспот не найден. ⚠️ REST отдаёт у `wifi3` `running=false` и при
+живом AP — состояние читать `monitor … once` (`state: running`).
 
 ### 3.9 Службы управления (только LAN)
 
@@ -200,7 +239,7 @@ Country code: для РФ — `ru` (в живом стенде стоял `us` �
 
 | Параметр | Значение |
 |---|---|
-| DNS апстрим | `8.8.8.8,1.1.1.1` + `dynamic-servers` от uplink (192.168.3.x) — гасится `use-dynamic-servers=no` |
+| DNS апстрим | `8.8.8.8,1.1.1.1` + `dynamic-servers` от активного WAN (с телефона — `172.20.10.1`) — гасится `use-dynamic-servers=no` |
 | DHCP-резервации | 8 static, все внутри пула: `k8s-01 .250`, `k8s-05 .251`, `k8s-04 .252`, `k8s-02 .253`, `k8s-03 .254`, Mac `.200`, Mac console en7 `.188`, IP-KVM `.10` (проверено 2026-11-18). ⚠️ REST 7.24 отдаёт связанный лизинг через `active-address`, поле `address` у него пустое — аудиторским скриптам читать оба |
 | dstnat | WAN tcp `80,443` → **`192.168.10.230`** (ingress-VIP) — включено 2026-10-28 |
 
@@ -211,8 +250,9 @@ Country code: для РФ — `ru` (в живом стенде стоял `us` �
 - [ ] пароль `admin` — сменить сразу после установки
 - [ ] Wi-Fi PSK (`passphrase`)
 - [ ] SSID (публичный — можно оставить брендовый)
+- [ ] SSID/PSK хотспота телефона (`sec-iphone`) — только `inventory.local.md`, в git не идёт
 - [ ] country code Wi-Fi (`ru` для РФ)
-- [ ] сеть uplink в правиле изоляции (`<uplink-subnet>`) — свои адреса не публиковать
+- [ ] сеть площадки в адрес-листе `uplink-subnets` — свои адреса не публиковать
 - [ ] MAC нод при DHCP-резервации — в открытые доки не выносить
 - [ ] public IP / публичные DNS-имена — не фиксировать в публичных доках
 

@@ -1,14 +1,16 @@
 # Карта сети — demo-ai-lab
 
 Актуализировано **2026-11-08**, сверено с живым стендом **2026-11-19** (REST MikroTik + DHCP-лизы,
-SSH на ноды). MAC-адреса и логины здесь не публикуются — они в `inventory.local.md` (gitignored).
-Рецепт роутера — `network/mikrotik.md`, железо нод — `architecture/hardware-inventory.md`.
+SSH на ноды), Wi-Fi и резервный канал — **2026-11-30**. MAC-адреса и логины здесь не публикуются —
+они в `inventory.local.md` (gitignored). Рецепт роутера — `network/mikrotik.md`, железо нод —
+`architecture/hardware-inventory.md`.
 
 ```mermaid
 %%{init: {"theme": "dark", "themeVariables": {"fontFamily": "ui-monospace, monospace", "edgeLabelBackground": "#1e293b", "primaryTextColor": "#e2e8f0", "lineColor": "#94a3b8"}}}%%
 graph TD
 
     UP["Uplink — сеть площадки<br/>public IP [confidential]"]:::ext
+    PH["Хотспот телефона<br/>172.20.10.0/28 · DHCP<br/>резерв · включает человек"]:::ext
 
     RT["MikroTik L009UiGS-2HaxD<br/><b>gw-demo-ai-lab</b> · 192.168.10.1<br/>RouterOS 7.25.1 · DHCP · FW · NAT"]:::net
 
@@ -27,6 +29,7 @@ graph TD
     K3 <==>|"enp2s0 2.5G"| BE
 
     UP ==>|"ether1 · DHCP"| RT
+    PH -.->|"wifi1 · station"| RT
     SW["Tenda TEM2010X<br/>8×2.5G + 2×SFP+<br/>порты 7–8 · LAG 2×1G"]:::net
 
     RT ==>|"bridge · DHCP"| MAC
@@ -82,8 +85,12 @@ graph TD
   проброса WAN→`.230` (`connection-nat-state=dstnat`). Наружу стенд публикуется через внешнюю VM:
   `haproxy :443` (TLS passthrough, SNI) → SSH-hop 02/03 → `.230` → Higress (ADR-0004, рев. 2026-11-05);
   рецепт правил — `network/mikrotik.md` §3.6–3.7.
-- **Wi-Fi:** встроенный AP `wifi1` в бридже, 2.4 GHz, SSID `7llm-cases-hl++` (wpa2-psk+wpa3-psk;
-  PSK — в `inventory.local.md`).
+- **Wi-Fi:** AP — виртуальный `wifi3` (`master-interface=wifi1`), 2.4 GHz, SSID `7llm-cases-hl++`
+  (wpa2-psk+wpa3-psk; PSK — в `inventory.local.md`). `wifi1` — станция к хотспоту телефона, в бридже
+  нет: это **резервный WAN**, включается по команде человека, автоматики нет
+  (`network/mikrotik.md` §3.8). Пока станция не авторизована, AP не вещает — LAN по Wi-Fi нет.
+- **Канал:** основной — `ether1` (площадка); резерв — хотспот телефона. Переключение только руками,
+  эксепшен-путь на случай отсутствия канала; в `uplink-subnets` (изоляция) обе сети.
 
 ## Управление
 
