@@ -114,7 +114,7 @@ scripts/llm_stats.py --events-only                     # только 401/403/42
 
 ### Лимиты
 
-`ai-token-ratelimit`: **600 000 ток/мин и 2 000 000 ток/сутки на `x-consumer`** — счётчик привязан к ключу, не
+`ai-token-ratelimit`: **600 000 ток/мин и 6 000 000 ток/сутки на `x-consumer`** — счётчик привязан к ключу, не
 к человеку. Счётчики лежат в Valkey `valkey.dns:6379` под ключом
 `higress-token-ratelimit:llm_route_quota:limit_by_per_consumer:<период>:x-mse-consumer:<consumer>`
 (`86400` — суточное ведро, `60` — минутное).
