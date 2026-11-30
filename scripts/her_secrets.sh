@@ -3,7 +3,7 @@
 #
 # Источники (оба gitignored):
 #   llm.local.md  — `svc_api_key`: статический ключ llm-svc. (Bearer → consumer llm-svc-bearer)
-#   her.local.md  — пароль/секрет переходного входа в панель (basic auth) и, позже, ключ GPUStack
+#   her.local.md  — ключ GPUStack (basic auth панели снят: вход только через SSO Keycloak)
 #
 #   ./scripts/her_secrets.sh --init   # один раз: дописать в her.local.md недостающие значения
 #   ./scripts/her_secrets.sh          # создать/обновить Secret и вывести только имена ключей
@@ -30,11 +30,6 @@ put_if_absent() { # put_if_absent <файл> <ключ> <значение> — �
 if [ "${1:-}" = "--init" ]; then
   sc_need_file "$SRC" "он создаётся вместе со спекой"
   umask 077
-  # Панель на не-loopback bind не стартует без провайдера входа: до заведения SSO-клиента
-  # держим пароль (снимается в H6). Пароль — 24 символа без спецсимволов, чтобы не ломать env.
-  put_if_absent "$SRC" dashboard_basic_username demo
-  put_if_absent "$SRC" dashboard_basic_password "$(sc_rand_safe 24 24)"
-  put_if_absent "$SRC" dashboard_basic_secret "$(sc_rand_b64 32)"
   sc_seal "$SRC"
   echo "$SRC: значения на месте (0600). Значения не печатались." >&2
   exit 0
@@ -44,24 +39,15 @@ sc_need_file "$SRC"
 sc_need_file "$LLM"
 
 llm_key=$(sc_val_eq svc_api_key "$LLM")
-basic_user=$(sc_val dashboard_basic_username "$SRC")
-basic_pass=$(sc_val dashboard_basic_password "$SRC")
-basic_secret=$(sc_val dashboard_basic_secret "$SRC")
 gpustack_key=$(sc_val gpustack_key "$SRC")
 github_pat=$(sc_val github_pat "$SRC")
 
 sc_need "svc_api_key(llm.local.md)" "$llm_key" 'пустое значение: %s (./scripts/her_secrets.sh --init)'
-sc_need dashboard_basic_username "$basic_user" 'пустое значение: %s (./scripts/her_secrets.sh --init)'
-sc_need dashboard_basic_password "$basic_pass" 'пустое значение: %s (./scripts/her_secrets.sh --init)'
-sc_need dashboard_basic_secret "$basic_secret" 'пустое значение: %s (./scripts/her_secrets.sh --init)'
 
 sc_ensure_ns "$NS"
 
 args=(
   "HER_LLM_SVC_KEY=$llm_key"
-  "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=$basic_user"
-  "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=$basic_pass"
-  "HERMES_DASHBOARD_BASIC_AUTH_SECRET=$basic_secret"
 )
 # Ключ GPUStack появится после заведения `her-27b` (H3) — до тех пор Secret живёт без него.
 case "$gpustack_key" in

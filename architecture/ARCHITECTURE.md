@@ -153,7 +153,7 @@ k8s-01 вне пула.
 | Keycloak (PostgreSQL) | ns `keycloak` | PVC 8Gi | realm'ы, клиенты, сессии; `pg_dump` вручную перед апгрейдом и демо (`keycloak-spec` §7.2) |
 | GPUStack (PG внутри тома сервера) | ns `gpustack` | PVC 20Gi | админ, ключи, метаданные моделей; автобэкапа нет (R-G11) — снапшот тома перед демо (`gpustack-spec`) |
 | RAGFlow | ns `ragflow` | ES 10Gi, MySQL 5Gi, MinIO 10Gi, Kvrocks 2Gi | индексы и загруженные документы; потеря = переиндексация (`rag-spec`) |
-| Сервисы с состоянием | — | OWU 5Gi, Speakr 20Gi (транскрипты), Docling 10Gi (кэш моделей), Hermes 10Gi (`/opt/data`), Kuvasz 8Gi, MCP Registry | бэкап только у Hermes — снапшот тома + `hermes backup` (`hermes-spec` §10) |
+| Сервисы с состоянием | — | OWU 5Gi, Speakr 20Gi (транскрипты), Docling 10Gi (кэш моделей), Hermes 10Gi (`/opt/data`), Kuvasz 8Gi, MCP Registry | у Hermes бэкапа нет (снят 2026-12-01): потеря тома = пересборка профиля из сида (`hermes-spec` §10) |
 | Секреты | Secret'ы кластера, `*.local.md` | — | в git не попадают; потеря кластера = перевыпуск ключей |
 
 **Общей политики бэкапа нет:** RPO/RTO не заданы, замеренного RTO нет; `pg_dump` и снапшоты —
