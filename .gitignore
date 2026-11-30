@@ -1,0 +1,21 @@
+# Реальная инвентаризация — с приватными IP/MAC/логинами, НЕ публиковать
+inventory.local.md
+# все приватные .local.md (креды Keycloak и прочее) — см. AGENTS.md
+*.local.md
+# приватные ключи локальных утилит (Ed25519 для mcp-publisher, mcp.demo-ai-lab.ru)
+*.local.pem
+
+# env / секреты
+.env*
+!.env.example
+.DS_Store
+ansible/driver/
+__pycache__/
+
+
+# кэш движка рендера диаграмм (scripts/render_diagrams.py)
+.render-cache/
+
+# kustomize helmCharts: кэш OCI-чарта при локальном `kustomize build --enable-helm`
+gitops/infra-apps/gpustack/charts/
+presentations/highload-2026/deck/highload-2026.pdf

@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>demo-ai-lab — Архитектура стенда</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: dark; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #020617;
+    color: #e2e8f0;
+    font-family: 'JetBrains Mono', monospace;
+    padding: 24px;
+  }
+  .header { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .pulse-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: #34d399;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(52,211,153,.5); }
+    50% { opacity: .6; box-shadow: 0 0 0 8px rgba(52,211,153,0); }
+  }
+  h1 { font-size: 20px; font-weight: 700; letter-spacing: .5px; }
+  .subtitle { color: #64748b; font-size: 11px; margin-bottom: 18px; }
+  .diagram-card {
+    border: 1px solid #1e293b; border-radius: 12px;
+    background: #020617; padding: 10px; overflow-x: auto;
+  }
+  svg { display: block; width: 100%; min-width: 1100px; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 18px; }
+  .card {
+    border: 1px solid #1e293b; border-radius: 10px;
+    background: #0f172a; padding: 14px 16px;
+  }
+  .card-header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .card-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .card-dot.cyan { background: #22d3ee; }
+  .card-dot.amber { background: #fbbf24; }
+  .card-dot.rose { background: #fb7185; }
+  .card h3 { font-size: 12px; font-weight: 700; }
+  .card ul { list-style: none; }
+  .card li { font-size: 10.5px; color: #94a3b8; line-height: 1.7; }
+  .card li b { color: #e2e8f0; font-weight: 500; }
+  .footer { margin-top: 16px; color: #475569; font-size: 10px; text-align: right; }
+  text { font-family: 'JetBrains Mono', monospace; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="pulse-dot"></div>
+  <h1>demo-ai-lab · Архитектура стенда</h1>
+</div>
+<div class="subtitle">demo-ai-lab.ru · Демо ИИ-агентов + on-prem LLM-инференс · кластер F0–F10 (kubeadm 1.35.9) · шаг 1 (GPUStack) и шаг 2 (owu · spk · doc · ysrch · mcp) развёрнуты 27–28.10 · впереди: RAGFlow, dsh</div>
+
+<div class="diagram-card">
+<svg viewBox="0 0 1600 2670" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.5"/>
+    </pattern>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#22d3ee"/>
+    </marker>
+    <marker id="arrRose" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#fb7185"/>
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#fbbf24"/>
+    </marker>
+  </defs>
+
+  <rect width="1600" height="2470" fill="#020617"/>
+  <rect width="1600" height="2470" fill="url(#grid)"/>
+
+  <!-- ==================== ARROWS (behind boxes) ==================== -->
+  <!-- uplink -> mikrotik -->
+  <line x1="1340" y1="110" x2="1340" y2="166" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="1350" y="142" font-size="8" fill="#64748b">ether1 · DHCP (uplink площадки)</text>
+  <!-- mikrotik -> tenda (LAG) -->
+  <line x1="1120" y1="254" x2="1120" y2="300" stroke="#94a3b8" stroke-width="1.5"/>
+  <line x1="1120" y1="300" x2="770" y2="300" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="770" y1="300" x2="770" y2="310" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="945" y="291" font-size="8" fill="#64748b" text-anchor="middle">bond1 = ether7+ether8 · LAG 2×1G (balance-xor)</text>
+  <!-- tenda -> LAN bus -> nodes -->
+  <line x1="516" y1="340" x2="424" y2="340" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="420" y1="330" x2="420" y2="738" stroke="#64748b" stroke-width="1"/>
+  <line x1="420" y1="322" x2="376" y2="322" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="420" y1="426" x2="376" y2="426" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="420" y1="530" x2="376" y2="530" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="420" y1="634" x2="376" y2="634" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="420" y1="738" x2="376" y2="738" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <!-- p2p backend -->
+  <line x1="245" y1="470" x2="245" y2="486" stroke="#34d399" stroke-width="2" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="256" y="484" font-size="8" fill="#34d399">10.20.20.0/26 · 2.5G p2p</text>
+  <!-- bridge: LAN -> C2 -->
+  <line x1="436" y1="806" x2="436" y2="874" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="8,4" marker-end="url(#arrAmber)"/>
+  <text x="448" y="818" font-size="9" fill="#fbbf24">K8s поднят на k8s-01/02/03/04 (F0–F10), + worker 05 с 2026-11-08 · endpoint .240 (kube-vip)</text>
+  <text x="448" y="833" font-size="9" fill="#fbbf24">ingress-VIP .230 (пара 02/03) · split-DNS MikroTik: *.demo-ai-lab.ru → .230</text>
+
+  <!-- C2 internal -->
+  <!-- B: hermes -> user services -->
+  <line x1="480" y1="1195" x2="480" y2="1254" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="490" y="1230" font-size="8" fill="#94a3b8">управляет</text>
+  <!-- E1: argo -> k8s -->
+  <line x1="490" y1="2330" x2="526" y2="2330" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="508" y="2320" font-size="8" fill="#94a3b8" text-anchor="middle">деплой</text>
+  <!-- E2: monitoring -> k8s -->
+  <line x1="1030" y1="2330" x2="994" y2="2330" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="1012" y="2320" font-size="8" fill="#94a3b8" text-anchor="middle">метрики·логи</text>
+
+  <!-- внешние системы нарисованы рядами, а не правой колонкой: верхний ряд — интернет/DNS,
+       внешняя VM (публичный вход), uplink; нижний ряд — GitHub, облачные реестры, DeepSeek Platform
+       (шаг 3, ADR-0008: развёрнуто 29.10, в работе `llm-svc.`). Внешний путь с 2026-11-05 (ADR-0004,
+       рев.): DNS зоны — reg.ru, вход — haproxy на внешней VM. -->
+  <!-- VM egress: ssh reverse-hop nodes -> VM -->
+  <line x1="370" y1="450" x2="930" y2="155" stroke="#22d3ee" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrCyan)"/>
+  <line x1="370" y1="572" x2="930" y2="155" stroke="#22d3ee" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrCyan)"/>
+  <text x="930" y="176" font-size="8" fill="#22d3ee" text-anchor="middle">SSH reverse-hop (vmhop): k8s-02/03 → VM · 127.0.0.1:18443/18444</text>
+  <!-- bottom external -->
+  <line x1="330" y1="2465" x2="300" y2="2369" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="344" y="2440" font-size="8" fill="#94a3b8">GitOps sync</text>
+  <line x1="810" y1="2465" x2="760" y2="2369" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="824" y="2440" font-size="8" fill="#94a3b8">прямой pull</text>
+
+  <!-- ==================== BOUNDARIES ==================== -->
+  <!-- LAN region -->
+  <rect x="60" y="240" width="860" height="558" rx="12" fill="none" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="8,4"/>
+  <text x="76" y="264" font-size="10" fill="#fbbf24" font-weight="700">LAN 192.168.10.0/24 · DHCP .10–.229,.231–.239,.241–.254 (.230/.240 = VIP) · split-DNS · Wi-Fi n</text>
+  <text x="76" y="786" font-size="8" fill="#64748b">k8s-01/04/05 вне backend-p2p: второй NIC не используется</text>
+
+  <!-- C2 container -->
+  <rect x="40" y="880" width="1340" height="1520" rx="12" fill="none" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="8,4"/>
+  <text x="60" y="906" font-size="11" fill="#fbbf24" font-weight="700">C2 — Контейнер: демо-стенд AI Lab (Kubernetes + ingress · F0–F10) · работает: Keycloak · GPUStack · owu · spk · doc · ysrch · mcp · Argo · консоль Higress</text>
+  <!-- ===== ingress: Higress (добавлено 2026-10-29) ===== -->
+  <rect x="80" y="920" width="1260" height="130" rx="8" fill="none" stroke="#fbbf24" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="92" y="940" font-size="9" fill="#fbbf24" font-weight="700">Ingress · шлюз Higress — единственный контроллер стенда (ADR-0001): один вход для LAN и внешнего пути через VM</text>
+
+  <rect x="110" y="952" width="600" height="86" rx="6" fill="#0f172a"/>
+  <rect x="110" y="952" width="600" height="86" rx="6" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="410" y="972" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Higress 2.1.9 standalone · ingress-VIP 192.168.10.230 :80/:443</text>
+  <text x="410" y="990" font-size="9" fill="#94a3b8" text-anchor="middle">kube-vip LB на паре k8s-02/03 · TLS LE wildcard (cert-manager; выпуск переводится на reg.ru/acme-dns) · split-DNS MikroTik → .230</text>
+  <text x="410" y="1006" font-size="8" fill="#94a3b8" text-anchor="middle">host-роутинг: api. · owu. · spk. · doc. · ysrch. · mcp. · argo. · hgc.(LAN)</text>
+  <text x="410" y="1024" font-size="8" fill="#34d399" text-anchor="middle">✔ GPUStack подключён как gateway.ingressClassname=higress — его Ingress'ы (higress.io/*) обслуживает этот шлюз</text>
+
+  <rect x="730" y="952" width="590" height="86" rx="6" fill="#0f172a"/>
+  <rect x="730" y="952" width="590" height="86" rx="6" fill="rgba(136,19,55,0.35)" stroke="#fb7185" stroke-width="1.5"/>
+  <text x="1025" y="972" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Плагины шлюза (Wasm) — что происходит на маршрутах</text>
+  <text x="1025" y="990" font-size="9" fill="#34d399" text-anchor="middle">✔ факт: плагины поставки GPUStack — ai-proxy · model-router · model-mapper · token-usage</text>
+  <text x="1025" y="1006" font-size="9" fill="#94a3b8" text-anchor="middle">✔ его McpBridge + Ingress'ы ai-route-* (x-higress-llm-model) · ai-statistics → o11y</text>
+  <text x="1025" y="1024" font-size="9" fill="#94a3b8" text-anchor="middle">план: guard ai-data-masking + ai-qwen-guard (ADR-0006) · MCP mcp-server + mcp-proxy по реестру (ADR-0005)</text>
+
+  <!-- шина ingress: от шлюза к бэкендам -->
+  <line x1="64" y1="1050" x2="64" y2="2320" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <line x1="64" y1="1345" x2="80" y2="1345" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#arrAmber)"/>
+  <text x="86" y="1252" font-size="8" fill="#fbbf24">owu. · spk.</text>
+  <line x1="64" y1="1545" x2="80" y2="1545" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#arrAmber)"/>
+  <text x="86" y="1452" font-size="8" fill="#fbbf24">doc. · ysrch. · mcp.</text>
+  <line x1="64" y1="1745" x2="80" y2="1745" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#arrAmber)"/>
+  <text x="86" y="1652" font-size="8" fill="#fbbf24">mcp. (каталог)</text>
+  <line x1="64" y1="1945" x2="80" y2="1945" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#arrAmber)"/>
+  <text x="86" y="1852" font-size="8" fill="#fbbf24">auth. (Keycloak)</text>
+  <line x1="64" y1="2145" x2="80" y2="2145" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#arrAmber)"/>
+  <text x="86" y="2052" font-size="8" fill="#fbbf24">api. → model-router</text>
+  <line x1="64" y1="2320" x2="80" y2="2320" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#arrAmber)"/>
+  <text x="86" y="2252" font-size="8" fill="#fbbf24">argo. · hgc.</text>
+  <text x="0" y="0" transform="translate(58,1900) rotate(-90)" font-size="8" fill="#fbbf24" text-anchor="middle">ingress → бэкенды</text>
+
+
+  <!-- external right column (Внешний LLM) удалена 2026-10-29 — см. комментарий выше -->
+
+  <!-- external bottom row -->
+  <rect x="90" y="2440" width="990" height="120" rx="12" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="6,4"/>
+  <text x="106" y="2460" font-size="9" fill="#94a3b8" font-weight="700">Внешние системы</text>
+
+  <!-- layer groups inside C2 -->
+  <rect x="80" y="1060" width="1260" height="170" rx="8" fill="none" stroke="#475569" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="92" y="1082" font-size="9" fill="#94a3b8" font-weight="700">Агентский слой</text>
+  <rect x="80" y="1260" width="1260" height="170" rx="8" fill="none" stroke="#475569" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="92" y="1282" font-size="9" fill="#94a3b8" font-weight="700">Пользовательские сервисы</text>
+  <rect x="80" y="1460" width="1260" height="170" rx="8" fill="none" stroke="#475569" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="92" y="1482" font-size="9" fill="#94a3b8" font-weight="700">MCP сервисы</text>
+  <rect x="80" y="1660" width="1260" height="170" rx="8" fill="none" stroke="#475569" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="92" y="1682" font-size="9" fill="#94a3b8" font-weight="700">Вспомогательные сервисы</text>
+  <rect x="80" y="1860" width="1260" height="170" rx="8" fill="none" stroke="#475569" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="92" y="1882" font-size="9" fill="#94a3b8" font-weight="700">Слой данных и интеграций</text>
+  <rect x="80" y="2060" width="1260" height="170" rx="8" fill="none" stroke="#475569" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="92" y="2082" font-size="9" fill="#94a3b8" font-weight="700">Вычислительный слой (LLM)</text>
+  <rect x="80" y="2260" width="1260" height="120" rx="8" fill="none" stroke="#475569" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="92" y="2282" font-size="9" fill="#94a3b8" font-weight="700">Кластер и эксплуатация</text>
+
+  <!-- ==================== COMPONENTS ==================== -->
+  <!-- верхний ряд: DNS-зона и публичный вход -->
+  <rect x="300" y="40" width="440" height="70" rx="6" fill="#0f172a"/>
+  <rect x="300" y="40" width="440" height="70" rx="6" fill="rgba(30,41,59,0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="520" y="66" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Интернет · DNS зоны на reg.ru</text>
+  <text x="520" y="84" font-size="9" fill="#94a3b8" text-anchor="middle">ns1/ns2.reg.ru · A @ и A * → адрес внешней VM · TTL 86400 · wildcard</text>
+  <text x="520" y="99" font-size="8" fill="#64748b" text-anchor="middle">TXT v=MCPv1 (верификация реестра) · AAAA нет; вход — haproxy на VM (ADR-0004, рев. 05.11)</text>
+  <text x="520" y="128" font-size="8" fill="#f97316" text-anchor="middle">HTTPS :443 напрямую в VM — без CDN-края, анти-DDoS и IPv6 на входе</text>
+
+  <line x1="740" y1="75" x2="790" y2="75" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="765" y="68" font-size="8" fill="#64748b" text-anchor="middle">HTTPS</text>
+  <!-- Внешняя VM — публичный вход (ADR-0004, рев. 05.11) -->
+  <rect x="790" y="40" width="280" height="115" rx="6" fill="#0f172a"/>
+  <rect x="790" y="40" width="280" height="115" rx="6" fill="rgba(30,41,59,0.5)" stroke="#f97316" stroke-width="1.5"/>
+  <text x="930" y="66" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Внешняя VM Cloud.ru · вход :443</text>
+  <text x="930" y="86" font-size="9" fill="#94a3b8" text-anchor="middle">haproxy mode tcp · SNI demo-ai-lab.ru / *.demo-ai-lab.ru</text>
+  <text x="930" y="104" font-size="9" fill="#94a3b8" text-anchor="middle">TLS не терминируется — LE wildcard отдаёт Higress</text>
+  <text x="930" y="122" font-size="8" fill="#64748b" text-anchor="middle">бэкенды: SSH-hop 02/03 (18443/18444) · прочий SNI → reset</text>
+  <text x="930" y="140" font-size="8" fill="#f97316" text-anchor="middle">резерв: туннельный вход 127.0.0.1:19443 (вне DNS)</text>
+
+  <!-- Uplink (external slate) -->
+  <rect x="1120" y="40" width="440" height="70" rx="6" fill="#0f172a"/>
+  <rect x="1120" y="40" width="440" height="70" rx="6" fill="rgba(30,41,59,0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="1340" y="68" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Uplink — сеть площадки</text>
+  <text x="1340" y="88" font-size="9" fill="#94a3b8" text-anchor="middle">public IP [confidential]</text>
+
+  <!-- MikroTik (amber) -->
+  <rect x="1120" y="170" width="440" height="84" rx="6" fill="#0f172a"/>
+  <rect x="1120" y="170" width="440" height="84" rx="6" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="1340" y="196" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">gw-demo-ai-lab · 192.168.10.1</text>
+  <text x="1340" y="215" font-size="9" fill="#94a3b8" text-anchor="middle">RouterOS 7.25.1 · DHCP · FW · NAT (masquerade WAN)</text>
+  <text x="1340" y="232" font-size="8" fill="#64748b" text-anchor="middle">WAN — uplink площадки · управление: Winbox/REST, SSH запасной</text>
+
+  <!-- Tenda switch (amber) -->
+  <rect x="520" y="310" width="250" height="60" rx="6" fill="#0f172a"/>
+  <rect x="520" y="310" width="250" height="60" rx="6" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="645" y="332" font-size="11" fill="#e2e8f0" text-anchor="middle" font-weight="700">Tenda · L2</text>
+  <text x="645" y="348" font-size="8.5" fill="#94a3b8" text-anchor="middle">статик-LAG порты 7–8 ↔ bond1</text>
+  <text x="645" y="362" font-size="8.5" fill="#94a3b8" text-anchor="middle">порты 1–6 → ноды</text>
+
+  <!-- k8s-01 (emerald, new) -->
+  <rect x="120" y="280" width="250" height="84" rx="6" fill="#0f172a"/>
+  <rect x="120" y="280" width="250" height="84" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="132" y="302" font-size="12" fill="#e2e8f0" font-weight="700">k8s-01 · 192.168.10.250</text>
+  <text x="132" y="318" font-size="9" fill="#94a3b8">R7 7840HS 8C/16T · 32Gi · NVMe 477G</text>
+  <text x="132" y="334" font-size="9" fill="#94a3b8">enp3s0 — не используется (down)</text>
+  <text x="132" y="352" font-size="8" fill="#34d399">CP#1 · компьют-heavy · вне пула Longhorn</text>
+
+  <!-- k8s-02 (emerald) -->
+  <rect x="120" y="384" width="250" height="84" rx="6" fill="#0f172a"/>
+  <rect x="120" y="384" width="250" height="84" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="132" y="406" font-size="12" fill="#e2e8f0" font-weight="700">k8s-02 · 192.168.10.253</text>
+  <text x="132" y="422" font-size="9" fill="#94a3b8">R5 7640HS 6C/12T · 14Gi · NVMe 477G</text>
+  <text x="132" y="438" font-size="9" fill="#94a3b8">enp2s0 10.20.20.2/26 · 2.5G up</text>
+  <text x="132" y="456" font-size="8" fill="#34d399">CP#2 · ingress-пара .230 · GitOps · vmhop</text>
+
+  <!-- k8s-03 (emerald) -->
+  <rect x="120" y="488" width="250" height="84" rx="6" fill="#0f172a"/>
+  <rect x="120" y="488" width="250" height="84" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="132" y="510" font-size="12" fill="#e2e8f0" font-weight="700">k8s-03 · 192.168.10.254</text>
+  <text x="132" y="526" font-size="9" fill="#94a3b8">R5 7640HS 6C/12T · 14Gi · NVMe 477G</text>
+  <text x="132" y="542" font-size="9" fill="#94a3b8">enp2s0 10.20.20.3/26 · 2.5G up</text>
+  <text x="132" y="560" font-size="8" fill="#34d399">CP#3 · ingress-пара .230 · лёгкие сервисы · vmhop</text>
+
+  <!-- k8s-04 (emerald) -->
+  <rect x="120" y="592" width="250" height="84" rx="6" fill="#0f172a"/>
+  <rect x="120" y="592" width="250" height="84" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="132" y="614" font-size="12" fill="#e2e8f0" font-weight="700">k8s-04 · 192.168.10.252</text>
+  <text x="132" y="630" font-size="9" fill="#94a3b8">R7 H255 8C/16T · 30Gi · NVMe 1T</text>
+  <text x="132" y="646" font-size="9" fill="#94a3b8">enp3s0 н/и · GPU RTX 5070 Ti 16G</text>
+  <text x="132" y="664" font-size="8" fill="#34d399">GPUStack: LLM + data-heavy, без taint'а</text>
+
+  <!-- k8s-05 (emerald, добавлена 2026-11-08) -->
+  <rect x="120" y="696" width="250" height="84" rx="6" fill="#0f172a"/>
+  <rect x="120" y="696" width="250" height="84" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="132" y="718" font-size="12" fill="#e2e8f0" font-weight="700">k8s-05 · 192.168.10.251</text>
+  <text x="132" y="734" font-size="9" fill="#94a3b8">R7 H255 8C/16T · 30Gi · NVMe 1T</text>
+  <text x="132" y="750" font-size="9" fill="#94a3b8">enp2s0 н/и · iGPU Radeon 780M</text>
+  <text x="132" y="768" font-size="8" fill="#34d399">worker · без taint'а · в пуле Longhorn (14.11)</text>
+
+  <!-- Mac (cyan) -->
+  <rect x="610" y="450" width="250" height="100" rx="6" fill="#0f172a"/>
+  <rect x="610" y="450" width="250" height="100" rx="6" fill="rgba(8,51,68,0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+  <text x="622" y="478" font-size="12" fill="#e2e8f0" font-weight="700">This Mac · DHCP</text>
+  <text x="622" y="497" font-size="9" fill="#94a3b8">консоль оператора</text>
+  <text x="622" y="513" font-size="8" fill="#64748b">ssh · kubectl · диаграммы</text>
+
+  <!-- JetKVM (IP-KVM, amber) -->
+  <rect x="610" y="588" width="250" height="100" rx="6" fill="#0f172a"/>
+  <rect x="610" y="588" width="250" height="100" rx="6" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="622" y="614" font-size="12" fill="#e2e8f0" font-weight="700">JetKVM · 192.168.10.10</text>
+  <text x="622" y="632" font-size="9" fill="#94a3b8">IP-KVM: HDMI-захват + USB HID</text>
+  <text x="622" y="648" font-size="8" fill="#64748b">web-UI :80 · DHCP (без резервации) · 0.5.7</text>
+  <text x="622" y="666" font-size="8" fill="#64748b">найдено 2026-10-29 · цель HDMI/USB — ?</text>
+  <text x="622" y="680" font-size="8" fill="#fb7185">настройка доступа — открытый вопрос</text>
+
+  <!-- ===== C2: агентский слой ===== -->
+  <rect x="110" y="1105" width="460" height="90" rx="6" fill="#0f172a"/>
+  <rect x="110" y="1105" width="460" height="90" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="340" y="1135" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Hermes Agent</text>
+    <text x="340" y="1154" font-size="9" fill="#94a3b8" text-anchor="middle">агент-платформа · hm.</text>
+  <text x="340" y="1176" font-size="8" fill="#64748b" text-anchor="middle">скиллы · инструменты · каталог MCP</text>
+  <text x="340" y="1192" font-size="8" fill="#34d399" text-anchor="middle">✔ в кластере с 06.11</text>
+
+  <rect x="610" y="1105" width="420" height="90" rx="6" fill="#0f172a"/>
+  <rect x="610" y="1105" width="420" height="90" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="820" y="1135" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">DeepSeek Harness</text>
+  <text x="820" y="1154" font-size="9" fill="#94a3b8" text-anchor="middle">агент-харнесс · dsh.</text>
+  <text x="820" y="1176" font-size="8" fill="#64748b" text-anchor="middle">песочница · плагины · MCP</text>
+  <text x="820" y="1192" font-size="8" fill="#64748b" text-anchor="middle">○ план шага 4 (ADR-0012)</text>
+
+  <!-- ===== пользовательские сервисы ===== -->
+  <rect x="110" y="1305" width="224" height="90" rx="6" fill="#0f172a"/>
+  <rect x="110" y="1305" width="224" height="90" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="222" y="1340" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Speakr</text>
+  <text x="222" y="1360" font-size="9" fill="#94a3b8" text-anchor="middle">ASR + LLM через GPUStack</text>
+  <text x="222" y="1388" font-size="8" fill="#34d399" text-anchor="middle">✔ 28.10 · spk.</text>
+
+  <rect x="359" y="1305" width="224" height="90" rx="6" fill="#0f172a"/>
+  <rect x="359" y="1305" width="224" height="90" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="471" y="1340" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">RAGFlow</text>
+  <text x="471" y="1360" font-size="9" fill="#94a3b8" text-anchor="middle">RAG-движок + векторный поиск (внутри)</text>
+  <text x="471" y="1388" font-size="8" fill="#64748b" text-anchor="middle">○ план шага 2 (rag.)</text>
+
+  <rect x="608" y="1305" width="224" height="90" rx="6" fill="#0f172a"/>
+  <rect x="608" y="1305" width="224" height="90" rx="6" fill="rgba(8,51,68,0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+  <text x="720" y="1340" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Open WebUI</text>
+  <text x="720" y="1360" font-size="9" fill="#94a3b8" text-anchor="middle">UI к LLM (ingress + SSO)</text>
+  <text x="720" y="1388" font-size="8" fill="#22d3ee" text-anchor="middle">✔ 28.10 · owu.</text>
+
+  <!-- ===== MCP сервисы ===== -->
+  <rect x="110" y="1505" width="218" height="90" rx="6" fill="#0f172a"/>
+  <rect x="110" y="1505" width="218" height="90" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="219" y="1538" font-size="11.5" fill="#e2e8f0" text-anchor="middle" font-weight="700">OCR · Docling MCP</text>
+  <text x="219" y="1558" font-size="8" fill="#94a3b8" text-anchor="middle">doc./mcp · разбор документов</text>
+  <text x="219" y="1585" font-size="8" fill="#34d399" text-anchor="middle">✔ 28.10 · в каталоге</text>
+
+  <rect x="358" y="1505" width="218" height="90" rx="6" fill="#0f172a"/>
+  <rect x="358" y="1505" width="218" height="90" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="467" y="1538" font-size="11.5" fill="#e2e8f0" text-anchor="middle" font-weight="700">Yandex Search MCP</text>
+  <text x="467" y="1558" font-size="8" fill="#94a3b8" text-anchor="middle">ysrch./mcp · web · gen · image</text>
+  <text x="467" y="1585" font-size="8" fill="#34d399" text-anchor="middle">✔ 28.10 · в каталоге</text>
+
+  <rect x="606" y="1505" width="218" height="90" rx="6" fill="#0f172a"/>
+  <rect x="606" y="1505" width="218" height="90" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="715" y="1538" font-size="11.5" fill="#e2e8f0" text-anchor="middle" font-weight="700">Kuvasz MCP</text>
+  <text x="715" y="1558" font-size="8" fill="#94a3b8" text-anchor="middle">mon./mcp · только LAN · X-API-KEY</text>
+  <text x="715" y="1585" font-size="8" fill="#34d399" text-anchor="middle">✔ 09.11 · в каталоге</text>
+
+  <rect x="854" y="1505" width="218" height="90" rx="6" fill="#0f172a"/>
+  <rect x="854" y="1505" width="218" height="90" rx="6" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="5,4"/>
+  <text x="963" y="1534" font-size="11.5" fill="#e2e8f0" text-anchor="middle" font-weight="700">RAGFlow MCP</text>
+  <text x="963" y="1552" font-size="8" fill="#94a3b8" text-anchor="middle">rag./api/v1/mcp · retrieval + chat</text>
+  <text x="963" y="1568" font-size="8" fill="#94a3b8" text-anchor="middle">встроенный MCP Go-API RAGFlow</text>
+  <text x="963" y="1586" font-size="8" fill="#fbbf24" text-anchor="middle">◐ в каталоге с 17.11 · эндпоинт после деплоя</text>
+
+  <rect x="1102" y="1505" width="218" height="90" rx="6" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="5,4"/>
+  <text x="1211" y="1534" font-size="11.5" fill="#e2e8f0" text-anchor="middle" font-weight="700">GitHub MCP</text>
+  <text x="1211" y="1552" font-size="8" fill="#94a3b8" text-anchor="middle">self-host · ns mcp-github · ClusterIP</text>
+  <text x="1211" y="1568" font-size="8" fill="#94a3b8" text-anchor="middle">PAT per-request · обоим агентам</text>
+  <text x="1211" y="1586" font-size="8" fill="#64748b" text-anchor="middle">○ не установлен · в каталог по ADR-0012</text>
+
+  <text x="110" y="1614" font-size="8.5" fill="#94a3b8">MCP-серверы смотрят только внутрь: внешних адресов нет, вызовы — из подов агентов по in-cluster DNS (ADR-0012)</text>
+
+  <!-- ===== вспомогательные ===== -->
+  <rect x="110" y="1705" width="270" height="90" rx="6" fill="#0f172a"/>
+  <rect x="110" y="1705" width="270" height="90" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="245" y="1738" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Каталог MCP · реестр</text>
+  <text x="245" y="1758" font-size="8.5" fill="#94a3b8" text-anchor="middle">mcp. · registry 1.8.6 + PostgreSQL 16</text>
+  <text x="245" y="1785" font-size="8" fill="#34d399" text-anchor="middle">✔ 28.10 · 3 сервера в каталоге (09.11)</text>
+
+  <rect x="416" y="1705" width="270" height="90" rx="6" fill="#0f172a"/>
+  <rect x="416" y="1705" width="270" height="90" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="551" y="1738" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Каталог скиллов</text>
+  <text x="551" y="1758" font-size="8.5" fill="#94a3b8" text-anchor="middle">репо на GitHub · msklv/skills-demo-ai-lab</text>
+  <text x="551" y="1785" font-size="8" fill="#34d399" text-anchor="middle">✔ публичный репо · не в кластере (ADR-0010)</text>
+
+  <!-- ===== данные ===== -->
+  <rect x="110" y="1905" width="320" height="90" rx="6" fill="#0f172a"/>
+  <rect x="110" y="1905" width="320" height="90" rx="6" fill="rgba(136,19,55,0.4)" stroke="#fb7185" stroke-width="1.5"/>
+  <text x="270" y="1938" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Keycloak</text>
+  <text x="270" y="1958" font-size="9" fill="#94a3b8" text-anchor="middle">SSO · auth. · realm dev ×2 + PG 17</text>
+  <text x="270" y="1985" font-size="8" fill="#34d399" text-anchor="middle">✔ 27.10 · K1–K7</text>
+
+  <rect x="470" y="1905" width="360" height="90" rx="6" fill="#0f172a"/>
+  <rect x="470" y="1905" width="360" height="90" rx="6" fill="rgba(76,29,149,0.4)" stroke="#a78bfa" stroke-width="1.5"/>
+  <text x="650" y="1934" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">PostgreSQL · ClickHouse</text>
+  <text x="650" y="1953" font-size="9" fill="#94a3b8" text-anchor="middle">PG — работает · CH 26.4 — план</text>
+  <text x="650" y="1970" font-size="8" fill="#a78bfa" text-anchor="middle">◐ KC · GPUStack · реестр</text>
+  <text x="650" y="1987" font-size="8" fill="#64748b" text-anchor="middle">векторный поиск и объекты — внутри RAGFlow (17.11)</text>
+
+  <!-- ===== вычисления ===== -->
+  <rect x="110" y="2105" width="320" height="90" rx="6" fill="#0f172a"/>
+  <rect x="110" y="2105" width="320" height="90" rx="6" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="270" y="2138" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">vLLM · VoxBox — раннеры GPUStack</text>
+  <text x="270" y="2158" font-size="9" fill="#94a3b8" text-anchor="middle">gemma-4-12B: vLLM 0.25.1 · whisper-turbo: VoxBox 0.0.21</text>
+  <text x="270" y="2188" font-size="8" fill="#34d399" text-anchor="middle">✔ running на k8s-04</text>
+
+  <rect x="470" y="2105" width="360" height="90" rx="6" fill="#0f172a"/>
+  <rect x="470" y="2105" width="360" height="90" rx="6" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="650" y="2134" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">GPUStack 2.2.3</text>
+  <text x="650" y="2154" font-size="9" fill="#94a3b8" text-anchor="middle">on-prem LLM · OpenAI-API · api. · воркер k8s-04</text>
+  <text x="650" y="2172" font-size="8" fill="#64748b" text-anchor="middle">gemma-4-12B + whisper · конфиг Higress из GPUStack</text>
+  <text x="650" y="2189" font-size="8" fill="#34d399" text-anchor="middle">✔ 28.10 · G0–G7 · guard-маршрут — план (ADR-0006)</text>
+
+  <rect x="870" y="2105" width="470" height="90" rx="6" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="5,4"/>
+  <text x="1105" y="2134" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">llm-svc. / llm. — внешний LLM (ADR-0008)</text>
+  <text x="1105" y="2154" font-size="9" fill="#94a3b8" text-anchor="middle">маршрут Higress: DLP → страж → ai-proxy</text>
+  <text x="1105" y="2172" font-size="8" fill="#64748b" text-anchor="middle">ключ llm-svc · вход llm. (JWT) — пауза с 02.11</text>
+  <text x="1105" y="2189" font-size="8" fill="#34d399" text-anchor="middle">✔ 29.10 · deepseek-flash</text>
+
+  <!-- ===== эксплуатация ===== -->
+  <rect x="110" y="2295" width="380" height="70" rx="6" fill="#0f172a"/>
+  <rect x="110" y="2295" width="380" height="70" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="300" y="2322" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Argo CD ✔</text>
+  <text x="300" y="2341" font-size="9" fill="#94a3b8" text-anchor="middle">GitOps из GitHub · argo. (наружу)</text>
+  <text x="300" y="2356" font-size="8" fill="#fb7185" text-anchor="middle">SSO у Argo нет — открытый риск (E9)</text>
+
+  <rect x="530" y="2295" width="460" height="70" rx="6" fill="#0f172a"/>
+  <rect x="530" y="2295" width="460" height="70" rx="6" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+  <text x="760" y="2322" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Kubernetes ✔</text>
+  <text x="760" y="2339" font-size="9" fill="#94a3b8" text-anchor="middle">k8s-01…05 · kubeadm 1.35.9 · Cilium · Longhorn</text>
+  <text x="760" y="2356" font-size="9" fill="#94a3b8" text-anchor="middle">Higress VIP .230 · консоль hgc.</text>
+
+  <rect x="1030" y="2295" width="310" height="70" rx="6" fill="#0f172a"/>
+  <rect x="1030" y="2295" width="310" height="70" rx="6" fill="rgba(8,51,68,0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+  <text x="1185" y="2322" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Мониторинг ✔</text>
+  <text x="1185" y="2341" font-size="9" fill="#94a3b8" text-anchor="middle">o11y-стек чарта консоли Higress</text>
+  <text x="1185" y="2356" font-size="8" fill="#64748b" text-anchor="middle">Prometheus · Loki · Grafana</text>
+
+  <!-- ===== внешние: провайдер LLM — шаг 3 (ADR-0008, маршрут llm-svc./llm., развёрнуто 29.10,
+       JWT-вход на паузе с 02.11); отдельного
+       LLM-гейтвея по-прежнему нет (ADR-0001 рев. 4) ===== -->
+
+  <!-- ===== внешние: нижний ряд ===== -->
+  <rect x="140" y="2465" width="380" height="70" rx="6" fill="#0f172a"/>
+  <rect x="140" y="2465" width="380" height="70" rx="6" fill="rgba(30,41,59,0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="330" y="2492" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">GitHub</text>
+  <text x="330" y="2511" font-size="9" fill="#94a3b8" text-anchor="middle">git-репозитории стенда · Actions (CI)</text>
+
+  <rect x="620" y="2465" width="380" height="70" rx="6" fill="#0f172a"/>
+  <rect x="620" y="2465" width="380" height="70" rx="6" fill="rgba(30,41,59,0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="810" y="2492" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">Облачные реестры образов</text>
+  <text x="810" y="2511" font-size="9" fill="#94a3b8" text-anchor="middle">Docker Hub · ghcr.io · quay.io — pull с ноды</text>
+  <text x="810" y="2528" font-size="9" fill="#94a3b8" text-anchor="middle">локального зеркала нет (снято 2026-10-24)</text>
+
+
+  <rect x="1100" y="2465" width="380" height="70" rx="6" fill="#0f172a"/>
+  <rect x="1100" y="2465" width="380" height="70" rx="6" fill="rgba(30,41,59,0.5)" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4"/>
+  <text x="1290" y="2492" font-size="12" fill="#e2e8f0" text-anchor="middle" font-weight="700">DeepSeek Platform — внешний LLM</text>
+  <text x="1290" y="2511" font-size="9" fill="#94a3b8" text-anchor="middle">deepseek-flash · API OpenAI-совместимый</text>
+  <text x="1290" y="2528" font-size="9" fill="#94a3b8" text-anchor="middle">✔ 29.10 · ADR-0008 · юрисдикция КНР</text>
+
+  <!-- ==================== LEGEND ==================== -->
+  <rect x="100" y="2598" width="18" height="12" rx="3" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.2"/>
+  <text x="126" y="2608" font-size="9" fill="#94a3b8">бэкенд / сервисы</text>
+  <rect x="260" y="2598" width="18" height="12" rx="3" fill="rgba(8,51,68,0.4)" stroke="#22d3ee" stroke-width="1.2"/>
+  <text x="286" y="2608" font-size="9" fill="#94a3b8">UI / консоль</text>
+  <rect x="400" y="2598" width="18" height="12" rx="3" fill="rgba(76,29,149,0.4)" stroke="#a78bfa" stroke-width="1.2"/>
+  <text x="426" y="2608" font-size="9" fill="#94a3b8">данные</text>
+  <rect x="520" y="2598" width="18" height="12" rx="3" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.2"/>
+  <text x="546" y="2608" font-size="9" fill="#94a3b8">вычисления / infra</text>
+  <rect x="690" y="2598" width="18" height="12" rx="3" fill="rgba(136,19,55,0.4)" stroke="#fb7185" stroke-width="1.2"/>
+  <text x="716" y="2608" font-size="9" fill="#94a3b8">безопасность / sandbox</text>
+  <rect x="900" y="2598" width="18" height="12" rx="3" fill="rgba(30,41,59,0.5)" stroke="#94a3b8" stroke-width="1.2"/>
+  <text x="926" y="2608" font-size="9" fill="#94a3b8">внешние системы</text>
+  <text x="1110" y="2608" font-size="8" fill="#64748b">сплошная — компонент · пунктир — граница/внешнее · ✔ работает · ○ план · ◐ частично</text>
+</svg>
+</div>
+
+<div class="cards">
+  <div class="card">
+    <div class="card-header"><div class="card-dot amber"></div><h3>Физический слой — проверено</h3></div>
+    <ul>
+      <li>• Шлюз: <b>MikroTik L009UiGS</b> (RouterOS 7.25.1), LAN <b>192.168.10.0/24</b>, WAN — uplink площадки; LAG до коммутатора: <b>bond1 (ether7+8, balance-xor)</b> ↔ Tenda порты 7–8</li>
+      <li>• 5 узлов GMKtec (Ubuntu 24.04.4): <b>k8s-01/.250</b> (добавлен 2026-10-17), <b>k8s-02/.253</b>, <b>k8s-03/.254</b>, <b>k8s-04/.252</b>, <b>k8s-05/.251</b> (2026-11-08, worker без taint'а) — через Tenda (порты 1–6)</li>
+      <li>• GPU: <b>RTX 5070 Ti 16G на k8s-04</b>: на сцене модель кейса (страж 4B, OCR, 27B, TTS); iGPU 780M — <b>bge-m3</b> + реранк RAG (04.11); BeeLlama — хостовый эталон (остановлена)</li>
+      <li>• Backend p2p <b>10.20.20.0/26</b> 2.5G: k8s-02 ↔ k8s-03 (L2 проверено)</li>
+      <li>• В LAN — <b>JetKVM</b> (IP-KVM) <b>192.168.10.10</b>, найдено 2026-10-29: web-UI на `:80`, HDMI-захват + USB HID, прошивка 0.5.7, DHCP без резервации</li>
+      <li>• Консоль: This Mac (DHCP), SSH по ключу</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="card-header"><div class="card-dot cyan"></div><h3>Что работает на 25.11.2026</h3></div>
+    <ul>
+      <li>• Кластер: kubeadm <b>1.35.9</b>, 3 CP + worker 04, Cilium, Longhorn, NFD, cert-manager, metrics-server — <b>F0–F10</b>; Argo CD (GitOps) + Higress (VIP .230) + консоль с o11y</li>
+      <li>• SSO: <b>Keycloak 26.8.1 ×2</b> + PG 17 (`auth.`, realm `dev`, K1–K7, 27.10)</li>
+      <li>• Шаг 1: <b>GPUStack 2.2.3</b> (`api.`) — gemma-4-12B (ctx 8192, vLLM 0.25.1) + whisper-turbo (VoxBox 0.0.21) на 5070 Ti, SSO Keycloak (клиент `gps`), G0–G7; конфиг шлюза (Wasm-плагины поставки GPUStack, McpBridge, Ingress'ы `ai-route-*`) ставит сам GPUStack</li>
+      <li>• Шаг 2 (28.10): <b>Open WebUI</b> (`owu.`), <b>Speakr</b> (`spk.`), <b>Docling + MCP</b> (`doc.`), <b>Yandex Search MCP</b> (`ysrch.`), <b>каталог MCP 1.8.6</b> (`mcp.`, 4 сервера + RAGFlow после деплоя)</li>
+      <li>• Внешний путь (05.11): DNS зоны на <b>reg.ru</b> (A @ / A * → адрес внешней VM) → <b>haproxy :443</b> (SNI-passthrough) → SSH-hop 02/03 → `.230`; туннель из пути выведен (ADR-0004, рев. 05.11), LAN — split-DNS MikroTik</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="card-header"><div class="card-dot rose"></div><h3>Впереди / риски</h3></div>
+    <ul>
+      <li>• План: <b>RAGFlow</b> (`rag.`: k8s-05, эмбеддинги на 780M), агенты шага 4 — Hermes Agent, DeepSeek Harness</li>
+      <li>• <b>Guardrail</b> ADR-0006 (Higress + `ai-data-masking` + Qwen3Guard-Gen-4B на 5070 Ti, 0.6B — кейс 03) — `guardrail-spec` не написана; векторный поиск и объекты — внутри RAGFlow; каталог скиллов — публичный GitHub-репо (ADR-0010). Внешний LLM — шаг 3 (ADR-0008, развёрнуто 29.10: `llm-svc.` со статическим ключом в работе, `llm.` с JWT на паузе с 02.11; `ai-proxy` deepseek + DLP/страж/лимиты, спека P1–P6); отдельного LLM-прокси/гейтвея по-прежнему нет (ADR-0001 рев. 4)</li>
+      <li>• <b>JetKVM</b> (`192.168.10.10`, найден 29.10) — IP-KVM в LAN: настройки доступа и целевой хост (HDMI/USB) не зафиксированы; детали — локальный отчёт ИБ, вне репозитория</li>
+      <li>• Приёмки не сняты: <b>O4–O6</b> (owu), <b>S5–S6</b> (spk), <b>D4</b> (doc preset), <b>M6/M8</b> (реестр — клиенту `mcp` нужен публичный тип); у Argo CD нет SSO (E9)</li>
+      <li>• Риски: внешняя VM — единая точка отказа; k8s-01 вне пула Longhorn; Prometheus консоли расширен до 2.5Gi (на 1Gi падал по ENOSPC)</li>
+    </ul>
+  </div>
+</div>
+
+<div class="footer">demo-ai-lab · состояние на 25.11.2026 (внешний вход — VM/haproxy, ADR-0004 рев. 05.11) · источники: ARCHITECTURE.md §3/§7 · endpoints.md · network/map.md</div>
+
+</body>
+</html>
