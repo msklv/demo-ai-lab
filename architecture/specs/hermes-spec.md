@@ -1,10 +1,10 @@
 # Hermes Agent — агентский рантайм стенда (`hm.demo-ai-lab.ru`): SSO, MCP, две модели
 
-> **Версия:** v1.5 (2026-11-14) · **Статус:** **развёрнуто 2026-11-06** — ns `her`, под 1/1 Running на
-> **k8s-03** (замер 14.11; манифест возвращает пару k8s-02/03 — под переедет при следующем rollout), панель
-> `https://hm.demo-ai-lab.ru` за SSO Keycloak (клиент `hm`, публичный PKCE),
+> **Версия:** v1.5 (2026-11-14) · **Статус:** **развёрнуто 2026-11-06** — ns `her`, под 1/1 Running на `k8s-02`,
+> панель `https://hm.demo-ai-lab.ru` за SSO Keycloak (клиент `hm`, публичный PKCE),
 > MCP `doc.` + `ysrch.` подключены и вызываются моделью, `deepseek-flash` через `llm-svc.` отвечает.
-> Сняты **H1–H5**, H6 — до браузерного входа владельца; H7–H10 открыты. Журнал и отклонения от плана — §13.
+> Сняты **H1–H5** и H10 (сервер), H6 — до браузерного входа владельца; H7 снят (хост снаружи, §13 п.15),
+> H8–H9 открыты. Журнал и отклонения от плана — §13.
 > **v1.5:** **GitHub MCP включаем** (решение владельца 2026-11-14) — отдельный self-host сервер в ns
 > `mcp-github`, только ClusterIP, токен per-request (§7.1). **Развёрнут 2026-11-24** (H10, сервер): 23 инструмента,
 > `401` без заголовка, вызов `get_file_contents` вернул файл; осталось — fine-grained PAT в `her-secrets` и
@@ -57,9 +57,9 @@
 | Данные | PVC **10 Gi**, SC `longhorn` (r=2), `mountPath: /opt/data` | сессии, память, скиллы, cron, логи, `auth.json`; WAL на блочном томе Longhorn корректен (запрет из доки — про virtiofs/9p, не про PVC) |
 | TLS | `Certificate hm` в ns `her`, ClusterIssuer **`letsencrypt-http01`** (HTTP-01), срок 90 дней с автопродлением | DNS-01 невозможен (зона на reg.ru), поэтому валидация идёт HTTP-01: LE → публичный `:80` (haproxy на VM, 301 на https) → `:443` → SSH-hop'ы → Higress → солвер. Выпущено 2026-11-06, CN `hm.demo-ai-lab.ru`, до 04.02.2027 (§13 п.7, п.12) |
 | Ingress | один, класс `higress`, host `hm.demo-ai-lab.ru`, `/` → `service/hermes:9119`, TLS | панель и API — с одного порта; WebSocket `/api/ws` идёт тем же маршрутом |
-| Публичность | **сначала только LAN**: тот же allowlist, что `argo`/`hgc`/`mon` (`WasmPlugin lan-only-ui`, `gitops/infra-apps/infra/lan-only-ui.yaml`). Открытие наружу — отдельный шаг H7 **после** приёмки SSO и ограничения по роли | панель даёт права владельца машины; `her.` уже резолвится (split-DNS + wildcard), значит **любой заведённый Ingress сразу публикуется** наружу. Порядок «сначала LAN, потом край» — правило E6/ADR-0004 |
+| Публичность | **снаружи за SSO** (решение владельца 2026-11-30) — LAN-гейт на `hm.` не навешивается | панель даёт права владельца машины, единственный барьер — SSO Keycloak + роль `her-user`; `lan-only-ui` остаётся только для служебных UI (`argo`/`hgc`/`mon`) |
 | Авторизация | OIDC Keycloak realm `dev`, клиент **`hm` — публичный, PKCE S256**, redirect `https://hm.demo-ai-lab.ru/auth/callback` | §0: confidential-клиент панелью не поддерживается. **Правка плана:** в `architecture/endpoints.md` клиент `hm` записан как `confidential` — при заведении он создаётся **публичным**; таблицу правим после H6 |
-| Ограничение доступа людей | realm-роль `her-user` + copy browser-flow с `Condition - user role` на клиенте `her` | Hermes ролей не проверяет (§0), значит «пускать только своих» можно только в Keycloak. Без этого любой `user-test`/`admin-test` = владелец агента |
+| Ограничение доступа людей | realm-роль `her-user` + copy browser-flow с `Condition - user role` на клиенте `hm` | Hermes ролей не проверяет (§0), значит «пускать только своих» можно только в Keycloak. Без этого любой `user-test`/`admin-test` = владелец агента |
 | Break-glass | **нет** второго провайдера входа (basic auth не заводим); аварийный доступ — `kubectl exec` + `hermes` CLI внутри пода | лишний пароль на публичном хосте — поверхность атаки; CLI в поде закрывает ту же задачу без второй учётки |
 | Браузер | **Chromium официального образа, в том же контейнере** — решение владельца 2026-11-06; вынос по CDP (sidecar / отдельный под) **отложен**, условия пересмотра — §8.1 | профиль на сессию, ни одного лишнего сетевого эндпоинта, guard приватных адресов не включается; изоляция памяти — вопрос замера, не архитектуры |
 | Терминал агента | `terminal.backend: local` (shell **в поде**), Docker-сокет **не монтируется** | у агента нет доступа к containerd/kubelet и к данным других ns; `docker`-backend в поде без сокета не работает и не нужен |
@@ -88,7 +88,7 @@ dig +short @192.168.10.1 hm.demo-ai-lab.ru  # 192.168.10.230 — имя уже �
 |---|---|---|
 | DNS | `hm.demo-ai-lab.ru` → `192.168.10.230` из LAN, снаружи — wildcard зоны (адрес внешней VM) | DNS не заводим; **как только появится Ingress, хост публикуется** — отсюда порядок H5→H7 |
 | `hm.` сейчас | `curl https://hm.demo-ai-lab.ru/` → `000` (Higress сбрасывает TLS на неизвестном SNI) | ожидаемо до деплоя; критерий H5 — `200`/`302` |
-| `llm-svc.` | `GET /v1/models` без ключа → **401** | маршрут живой, ключ обязателен; список моделей — `deepseek-flash`, `deepseek-v4-pro` (`llm-proxy-spec` §2) |
+| `llm-svc.` | `GET /v1/models` без ключа → **401** | маршрут живой, ключ обязателен; на стенде разрешена одна модель — `deepseek-flash`, `deepseek-v4-pro` отбивается `403` (`llm-proxy-spec` §1) |
 | `api.` (GPUStack) | `GET /v1/models` без ключа → **401** | ключ GPUStack обязателен; 27B отдаётся как обычная OpenAI-модель |
 | `doc.` | `GET /health` → **200** | MCP-сервер доступен, авторизации нет (`doc-spec` §1) |
 | Образ | `v0.23.0`, amd64-манифест `sha256:0dd31821…`, 1,12 ГБ, запушен 2026-11-05 | предтяжка обязательна (H1): образ крупный, канал 4–6 МБ/с |
@@ -226,13 +226,8 @@ spec:
 
 - WebSocket `/api/ws` (чат панели, терминал `/api/pty`) идёт тем же маршрутом; если H8 покажет обрыв
   по таймауту — правится аннотацией класса `higress` (точное имя сверить в H8, не угадывать).
-- Пока идёт приёмка (H5–H6), хост **должен** попасть в `matchRules` плагина `lan-only-ui`
-  (домен добавляется в его ConfigMap), иначе SSO-приёмка автоматически станет публичной.
 
 ### 4.4 `config.yaml` (ConfigMap `her-config`, сид в PVC)
-
-Шаблон; финальную форму подтверждает H3 (`hermes config get model`) — имена ключей сверены с
-`configuring-models`/`configuration`, но проверяются на живой версии.
 
 ```yaml
 model:
@@ -240,21 +235,30 @@ model:
   default: deepseek-flash
   base_url: https://llm-svc.demo-ai-lab.ru/v1
   api_mode: openai
-providers:
+  aliases:
+    local27b:                               # /model local27b → локальная 27B
+      model: Qwen3.8-27B-UD
+      provider: gpustack
+      base_url: https://api.demo-ai-lab.ru/v1
+      key_env: HER_GPUSTACK_KEY
+providers:                                  # ровно две модели двух провайдеров (решение 2026-11-30)
   llm-svc:                                  # внешний DeepSeek за шлюзом (ADR-0008)
     base_url: https://llm-svc.demo-ai-lab.ru/v1
     api_key: "${HER_LLM_SVC_KEY}"           # Bearer → consumer llm-svc-her
     request_timeout_seconds: 300
-  gpustack:                                 # локальная 27B на дискретной карте k8s-04 (RTX 5070 Ti, сверка 2026-11-09)
+    models: [deepseek-flash]
+    discover_models: false                  # иначе панель берёт каталог провайдера (flash + запрещённый v4-pro)
+  gpustack:                                 # локальная 27B на карте k8s-04 (RTX 5070 Ti)
     base_url: https://api.demo-ai-lab.ru/v1
     api_key: "${HER_GPUSTACK_KEY}"
-    request_timeout_seconds: 900            # decode ~81 tok/s (4K) / ~42 (128K), один слот: длинные ходы не режем
-model.aliases:
-  local27b:
-    model: Qwen3.8-27B-UD
-    provider: gpustack
-    base_url: https://api.demo-ai-lab.ru/v1
-    key_env: HER_GPUSTACK_KEY
+    request_timeout_seconds: 900            # decode ~81 tok/s (4K) / ~42 (128K), один слот
+    models: [Qwen3.8-27B-UD]
+    discover_models: false                  # live-список GPUStack = только запущенные модели (27B не резидентна)
+model_catalog:                              # выбор модели в панели: 2 провайдера, остальное скрыто
+  excluded_providers: [nous, openrouter, anthropic, gemini, openai-api, xai, deepseek, custom, ...]  # 50 слагов, полный список — в сиде `her-config`
+  providers:
+    llm-svc:  { url: http://model-catalog.llm.svc.cluster.local:8080/hermes-catalog.json }
+    gpustack: { url: http://model-catalog.llm.svc.cluster.local:8080/hermes-catalog.json }
 auxiliary:                                  # сжатие/заголовки — на быструю внешнюю
   compression:       { provider: llm-svc, model: deepseek-flash }
   title_generation:  { provider: llm-svc, model: deepseek-flash }
@@ -319,6 +323,8 @@ curl -s https://auth.demo-ai-lab.ru/realms/dev/.well-known/openid-configuration 
 | Локальная | `Qwen3.8-27B-UD` (ctx 128 000, BeeLlama custom backend) | `api.` → GPUStack, ключ `her-27b` | **один слот (`-np 1`)**, decode ~81 tok/s на 4K и ~42 на 128K, prefill ~850–1400 tok/s (замер 2026-11-09, RTX 5070 Ti, `gpustack-custom-backend-spec` §5–§6); карта эксклюзивна — любой сосед = OOM; при 128K контексте ход долгий — на сцене короткий вопрос, не needle |
 | Сжатие/заголовки | `deepseek-flash` | `llm-svc.` | дешёвая и быстрая; на 27B aux не вешаем — займёт единственный слот |
 | Fallback | **не настраиваем автоматический** | — | 27B и `llm-svc.` несовместимы по времени жизни (кейс 01 снимает стража, 27B занимает карту). Автопереключение дало бы «случайно другую модель» на глазах у зала; переключение — вручную `/model local27b` |
+
+В панели — только эти две модели: остальной каталог провайдеров скрыт, состав и ключи — `§4.4`.
 
 Демо-сценарий моделей: один и тот же вопрос дважды — `deepseek-flash` (быстро, 128K) и `/model local27b`
 (локально, медленнее, «данные не уходят наружу»). Возврат на основную — `/model deepseek-flash`.
@@ -478,7 +484,7 @@ kubectl -n her exec deploy/hermes -- hermes mcp list        # github: connected
   маршруте `llm-svc.` и на отсутствии у агента провайдерских ключей, а не на сетевой политике;
 - ingress в под `hermes`: только от шлюза на `9119`; в `automountServiceAccountToken` — `false`;
 - внедрение — `gitops/apps/her/50-networkpolicy.yaml`; до него политика в кластере отсутствует (периметр
-  держится только на ключах и LAN-гейте).
+  держится только на ключах и SSO).
 
 ## 8. Обвязка агента: что реально нужно (и чего не нужно)
 
@@ -632,7 +638,7 @@ kubectl -n her exec deploy/hermes -- hermes chat -q "через yandex-search н
 (`mcp__docling__*`, `mcp__yandex-search__*`). Имена инструментов и политика `tools.include/exclude`
 фиксируются в §7 по факту `tools/list`.
 
-### H5 — Ingress, TLS, LAN-гейт
+### H5 — Ingress, TLS
 
 ```bash
 kubectl -n her get certificate her-demo-tls        # READY=True (LE)
@@ -642,7 +648,7 @@ curl -s https://hm.demo-ai-lab.ru/api/status | jq '{auth_required, auth_provider
 ```
 
 **Приёмка:** `auth_required=true` и `self-hosted` в `auth_providers`; незалогиненный `/` → редирект на
-вход IdP. **До H7** хост обязан быть в `lan-only-ui` — проверить `curl` через туннель → `403`.
+вход IdP.
 
 > **Ревизия 25.11.2026:** `/api/status` и `/api/health` больше не отвечают через шлюз (`404`,
 > `her-status-block`, §13 п.14) — проверка `auth_required` идёт из пода:
@@ -665,18 +671,14 @@ curl -s -c /tmp/her.jar -o /dev/null -w '%{http_code} %{redirect_url}\n' https:/
 
 ### H7 — внешний край
 
-Снимаем хост из `lan-only-ui` **только** если H6 зелёная и роль-гейт работает.
+Отдельного шага снятия нет: LAN-гейта у `hm.` не было и нет (решение владельца 2026-11-30),
+хост снаружи с момента заведения Ingress.
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' https://hm.demo-ai-lab.ru/api/status   # снаружи 200
-curl -s -o /dev/null -w '%{http_code}\n' https://hm.demo-ai-lab.ru/              # 302 на IdP
+curl -s -o /dev/null -w '%{http_code}\n' https://hm.demo-ai-lab.ru/   # 302 на IdP
 ```
 
-**Приёмка:** снаружи тот же SSO-цикл; `403` от LAN-гейта больше не мешает. Обратный ход (закрыть снова) —
-одна строка в ConfigMap плагина, фиксируется в README каталога.
-
-> **Ревизия 25.11.2026:** `/api/status` снаружи отдаёт `404` (путь снят на шлюзе, §13 п.14), `/` — `302`
-> как и было; «снаружи 200» из блока выше относится к состоянию до ревизии.
+**Приёмка:** снаружи тот же SSO-цикл.
 
 ### H8 — панель и Desktop в работе
 
@@ -697,7 +699,7 @@ kubectl -n her get pvc hermes-data                    # Bound, 10Gi
 
 **Приёмка:** монитор в Kuvasz зелёный, бэкап создан и читается (`hermes import --dry-run` не обязателен,
 но файл открывается как tar), строка в `architecture/ARCHITECTURE.md` §7 и в `architecture/endpoints.md` (статус
-`her` → «установлен», клиент — публичный), `scripts/k8s_health.py` знает новый хост (слой «маршруты»).
+`hm` → «установлен», клиент — публичный), `scripts/k8s_health.py` знает новый хост (слой «маршруты»).
 
 ### H10 — GitHub MCP (self-host, внешний вызов)
 
@@ -740,13 +742,13 @@ PAT не встречается в логах подов `hermes`/`github-mcp`; 
 | Ротация ключа GPUStack | UI GPUStack → API Keys → новый `her-27b` → Secret → рестарт; старый revoke |
 | Ротация GitHub PAT | новый fine-grained PAT (read-only, те же репозитории) → `github_pat:` в `her.local.md` → `./scripts/her_secrets.sh` → `kubectl -n her rollout restart deploy/hermes`; старый — revoke в GitHub. Под `github-mcp` не трогаем: он токена не хранит (§7.1) |
 | Обслуживание GitHub MCP | логи `kubectl -n mcp-github logs deploy/github-mcp`; рестарт пода безопасен — сервер stateless, агентская сессия не рвётся (§7.1). Обновление — тег+digest в `gitops/apps/mcp-github/20-deployment.yaml` |
-| Проверка «панель не открыта» | `curl` через туннель без входа: `/` → `302` на IdP (до H7 — `403` от LAN-гейта), **никогда** `200` без cookie; `/api/status` и `/api/health` → `404` (`her-status-block`, 25.11) |
+| Проверка «панель не открыта» | `curl` через туннель без входа: `/` → `302` на IdP, **никогда** `200` без cookie; `/api/status` и `/api/health` → `404` (`her-status-block`, 25.11) |
 
 ## 11. Риски
 
 | # | Риск | Что делаем |
 |---|---|---|
-| R-H1 | Панель = права владельца машины; любой, кого пустил IdP, получает shell в поде | роль-гейт `her-user` в Keycloak (§5), сначала LAN-онли (H5), край — только после H6/H7; открытых учёток в realm `dev` не заводим |
+| R-H1 | Панель = права владельца машины; любой, кого пустил IdP, получает shell в поде | роль-гейт `her-user` в Keycloak (§5) + SSO на краю (LAN-гейта нет, решение 2026-11-30); открытых учёток в realm `dev` не заводим |
 | R-H2 | Утечка данных наружу через модель | весь трафик к LLM — только `llm-svc.` с DLP и стражем fail-closed (ADR-0006/0008); прямого egress у пода нет (§8) |
 | R-H3 | Агент исполняет деструктивные команды в поде | терминал в поде, без Docker-сокета и без kubeconfig; PVC — единственное, что он может испортить; снапшот перед демо |
 | R-H4 | Keycloak недоступен → панель недоступна (нет второго провайдера) | осознанно (break-glass = CLI в поде); Keycloak ×2 + `jdbc-ping`, drill K уже снят |
@@ -770,7 +772,7 @@ PAT не встречается в логах подов `hermes`/`github-mcp`; 
 
 | # | Вопрос | Кто/когда |
 |---|---|---|
-| Q-H1 | Открывать `her.` наружу на демо или оставить LAN-онли (как `argo`/`hgc`)? | владелец, перед H7 |
+| Q-H1 | ~~Открывать наружу или оставить LAN-онли~~ — **ЗАКРЫТ 2026-11-30**: `hm.` работает снаружи, LAN-гейт не навешивается | владелец |
 | Q-H2 | Нужен ли Demо-гость (отдельный пользователь без права менять конфиг)? Hermes прав не различает — гость = владелец; значит либо не пускаем, либо пускаем доверенного | владелец |
 | Q-H3 | Нужны ли агенту **git-инструменты** (клон репозитория в `/opt/data/work`)? Чтение кода уже закрывает GitHub MCP (§7.1: `get_file_contents`/`search_code`); клон нужен только для `git log`/диффов и правки файлов. Замер 14.11: `github.com` со стенда → 200 | владелец, после H10 |
 | Q-H4 | Стартовый набор скиллов (3–5) — какие? Кандидаты: `demo-ai-lab-stand`, `homelab-kubernetes-cluster`, `ocr-and-documents`. **Уточнение 2026-11-10:** публичный каталог скиллов — репозиторий `msklv/skills-demo-ai-lab` (ADR-0010, 18 скиллов Apache-2.0, установка копированием каталога), вопрос не закрывает: выбираем из каталога или из профиля агента | владелец + H2 |
@@ -794,18 +796,17 @@ PAT не встречается в логах подов `hermes`/`github-mcp`; 
 | 8 | SSO-клиент | клиент `hm` создан сидом (`keycloak_seed.py`): **public**, PKCE S256, redirect `https://hm.demo-ai-lab.ru/auth/callback`; роль `her-user` выдана `user-test`/`admin-test` | редирект проверен: `302 → /realms/dev/protocol/openid-connect/auth?client_id=her&…code_challenge_method=S256`. Условный browser-flow (роль-гейт) **не сделан** — R-H13 открыт |
 | 9 | Инструменты | `hermes mcp add` в неинтерактивном exec не проходит (интерактивный выбор инструментов → «Cancelled») | серверы заведены через `hermes config set mcp_servers.<имя>.url`; `hermes mcp test` — зелёный, вызов инструмента моделью: 6 tool calls за 13 с |
 | 10 | Проверенные критерии | `/api/status` из LAN и снаружи → 200 (`auth_required=true`); `/` → 302 на `/login`; `/auth/login?provider=self-hosted` → 302 на Keycloak; `hermes chat -q` без инструментов — 5–6 с, с инструментами — 12–13 с | H1–H5 сняты; H6 — остался браузерный вход человека; H7 (край + LAN-гейт), H8 (Desktop/WS), H9 (Kuvasz/бэкап) открыты |
-
 | 11 | Имя хоста | по решению владельца 2026-11-06 адрес сменился `her.` → **`hm.demo-ai-lab.ru`**: пересоздан Ingress, Secret `hm-demo-tls`, в Keycloak заведён клиент **`hm`** (public+PKCE, redirect `https://hm.demo-ai-lab.ru/auth/callback`), старый клиент `her` удалён; в панели `dashboard.public_url` и `client_id` = `hm`. Внутренние имена объектов (ns `her`, PVC `hermes-data`, Secret `her-secrets`, каталог `gitops/apps/her/`) **оставлены**: переименование ns = пересоздание PVC и простой без функциональной выгоды | проверено: `hm./api/status` → 200, `/auth/login?provider=self-hosted` → 302 `client_id=hm`, `her.` → `000` |
-
 | 12 | Порт 80 на VM | в `haproxy.cfg` не было ни одного слушателя `:80` (только `:443`, `127.0.0.1:19443` для резервного туннеля и `18443/18444` — концы SSH-hop'ов). Фильтр источника (100 conn / 50 conn за 10 с) и SNI-запрет для `argo/hgc/lng/mon` живут во `frontend public_https` | добавлен `frontend public_http`: `bind :80`, `mode http`, `redirect scheme https code 301` (бэкап конфига — `haproxy.cfg.bak-<дата>`). Порты 80/443 на VM открыты правилом источника; диапазон источника `0.0.0.0/0`, то есть весь интернет — при необходимости сузить до `/32`. Наблюдение на будущее: `timeout client/server 60s` в `mode tcp` порвёт idle-WebSocket панели/Desktop — для H8 поднять до 300–900 с |
+| 13 | GitHub MCP в HTTP-режиме (2026-11-14) | **сервер stateless всегда** (v1.12.0): `initialize` не выдаёт `Mcp-Session-Id`, `tools/list`/`tools/call` отвечают без рукопожатия, `GET`/`DELETE` → 405, в исходниках `Stateless: true`. Env `GITHUB_PERSONAL_ACCESS_TOKEN` в HTTP-режиме **игнорируется** — без `Authorization` `401` даже при заданной переменной, значит под сервера держим **без секретов**, токен идёт заголовком от клиента. Egress 14.11 из пода `hermes` (k8s-03): `api.github.com` → **200** (0.28 s), `github.com` → 200. `tools/list` при `--read-only --toolsets repos,issues,pull_requests,users` → **23** инструмента. Образ **без shell** (distroless), ENTRYPOINT — `/server/github-mcp-server` | §7.1: self-host `ghcr.io/github/github-mcp-server:v1.12.0` в ns `mcp-github` (ClusterIP), `HER_GITHUB_PAT` в `her-secrets` → env `hermes`; в манифесте `args` (а не `command`), пробы только `tcpSocket`, exec-проверки — из пода `hermes`; раскатка и приёмка — H10 |
+| 14 | Технические пути `hm.` (2026-11-25) | `/api/status` и `/api/health` отвечают без входа: первый отдаёт `install_id`, `version`, `config_version`, профили, RSS/диск, `boot_id`; второй — `version` и commit. Это вендорные probe-эндпоинты («answers unauthenticated and reports `auth_required`/`auth_providers`»), ручки «закрыть» в приложении нет. В это же время `env_health.py` использовал `/api/status` как сквозную пробу, а Kuvasz — как HTTP-монитор: оба гейта закрепляли утечку, а `k8s_health.py` не видел её вовсе | сняты на шлюзе: `WasmPlugin her-status-block` (`gitops/apps/her/45-block-status.yaml`, плагин `request-block` — `scripts/infra_wasm_plugins.sh`) с `block_exact_urls` → `404` в скоупе `hm.`; Kuvasz переведён на `/login`, сквозная проба `env_health` — тоже `/login` + негативная проверка `404` обоих путей, в `k8s_health` добавлен чек «Технические пути снаружи». Пробы пода (`:9119/api/status`) не задеты. Почему не `ip-restriction`: во внешнем запросе Higress видит `x_forwarded_for` = адрес SSH-hop'а (`10.0.0.59`), поэтому allowlist `10/8` + `192.168.10/24` пропускает интернет — замерено в тот же день на `auth.`/admin (см. отдельный пункт по Keycloak) |
+| 15 | Публичность `hm.` (2026-11-30) | решение владельца: панель **работает снаружи**, LAN-гейт на хост не навешивается | §1 «Публичность», H7, Q-H1 закрыт |
+| 16 | Выбор модели в панели (2026-11-30) | было 52 провайдера в пикере, у `llm-svc` — две модели (вторая запрещена на стенде); стало **2 провайдера × 1 модель**: `llm-svc` → `deepseek-flash`, `gpustack` → `Qwen3.8-27B-UD` | §4.4 (контракт конфигурации), `gitops/apps/llm/64-model-catalog.yaml` (статический каталог `/v1/models`) |
 
 Что осталось сделать руками владельца: войти в панель через Keycloak (`user-test`) и подтвердить, что панель
 и чат работают в браузере; после этого снять переходный basic-auth из Deployment и закоммитить
 `gitops/apps/her/` (сейчас объекты поставлены `kubectl`, Argo их ещё не видит).
 
-| 13 | GitHub MCP в HTTP-режиме (2026-11-14) | **сервер stateless всегда** (v1.12.0): `initialize` не выдаёт `Mcp-Session-Id`, `tools/list`/`tools/call` отвечают без рукопожатия, `GET`/`DELETE` → 405, в исходниках `Stateless: true`. Env `GITHUB_PERSONAL_ACCESS_TOKEN` в HTTP-режиме **игнорируется** — без `Authorization` `401` даже при заданной переменной, значит под сервера держим **без секретов**, токен идёт заголовком от клиента. Egress 14.11 из пода `hermes` (k8s-03): `api.github.com` → **200** (0.28 s), `github.com` → 200. `tools/list` при `--read-only --toolsets repos,issues,pull_requests,users` → **23** инструмента. Образ **без shell** (distroless), ENTRYPOINT — `/server/github-mcp-server` | §7.1: self-host `ghcr.io/github/github-mcp-server:v1.12.0` в ns `mcp-github` (ClusterIP), `HER_GITHUB_PAT` в `her-secrets` → env `hermes`; в манифесте `args` (а не `command`), пробы только `tcpSocket`, exec-проверки — из пода `hermes`; раскатка и приёмка — H10 |
-
-| 14 | Технические пути `hm.` (2026-11-25) | `/api/status` и `/api/health` отвечают без входа: первый отдаёт `install_id`, `version`, `config_version`, профили, RSS/диск, `boot_id`; второй — `version` и commit. Это вендорные probe-эндпоинты («answers unauthenticated and reports `auth_required`/`auth_providers`»), ручки «закрыть» в приложении нет. В это же время `env_health.py` использовал `/api/status` как сквозную пробу, а Kuvasz — как HTTP-монитор: оба гейта закрепляли утечку, а `k8s_health.py` не видел её вовсе | сняты на шлюзе: `WasmPlugin her-status-block` (`gitops/apps/her/45-block-status.yaml`, плагин `request-block` — `scripts/infra_wasm_plugins.sh`) с `block_exact_urls` → `404` в скоупе `hm.`; Kuvasz переведён на `/login`, сквозная проба `env_health` — тоже `/login` + негативная проверка `404` обоих путей, в `k8s_health` добавлен чек «Технические пути снаружи». Пробы пода (`:9119/api/status`) не задеты. Почему не `ip-restriction`: во внешнем запросе Higress видит `x_forwarded_for` = адрес SSH-hop'а (`10.0.0.59`), поэтому allowlist `10/8` + `192.168.10/24` пропускает интернет — замерено в тот же день на `auth.`/admin (см. отдельный пункт по Keycloak) |
 
 ## 14. Связанные документы и история
 

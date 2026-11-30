@@ -1,0 +1,33 @@
+# Запрет второй модели провайдера: на стенде разрешён только `deepseek-flash` (решение владельца
+# 2026-11-30, ревизия ADR-0008); `deepseek-v4-pro` отбивается `403`.
+#
+# У `ai-proxy` v2.1.9 нет allowlist моделей (только `modelMapping`), поэтому блок — по телу через
+# `request-block`: `block_bodies` (подстрока, до 32 МБ), фаза AUTHN priority 400 (после `key-auth`
+# 310 и `jwt-auth` 350) — без ключа остаётся штатный `401`, с ключом и запрещённой моделью `403`.
+# Побочный эффект: `403` получит и запрос, где строка встречается в тексте сообщения — на демо
+# такого нет. `blocked_message` — валидный JSON, иначе клиенты дают «unexpected mimetype».
+# Заливка `request-block` в `wasm-store` — `scripts/infra_wasm_plugins.sh`.
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata:
+  name: llm-model-block
+  namespace: higress-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  phase: AUTHN
+  priority: 400
+  failStrategy: FAIL_CLOSE
+  url: http://wasm-store.higress-system.svc.cluster.local:8080/wasm-plugins/request-block/1.0.0/plugin.wasm
+  defaultConfigDisable: true
+  matchRules:
+    - configDisable: false
+      domain:
+        - llm.demo-ai-lab.ru
+        - llm-svc.demo-ai-lab.ru
+      config:
+        block_bodies:
+          - deepseek-v4-pro
+        blocked_code: 403
+        blocked_message: '{"error":{"message":"model deepseek-v4-pro is not enabled on this stand; use deepseek-flash","type":"invalid_request_error","code":"model_not_enabled"}}'
+        case_sensitive: false

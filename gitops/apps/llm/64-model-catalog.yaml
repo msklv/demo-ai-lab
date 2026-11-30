@@ -1,0 +1,128 @@
+# Каталог моделей на llm-хостах: один ответ `/v1/models` вместо каталога провайдера.
+#
+# Зачем: `ai-proxy` ответы не фильтрует, поэтому `/v1/models` уходил на `api.deepseek.com` и отдавал
+# две модели, включая `deepseek-v4-pro`, который на стенде запрещён (`llm-model-block` → `403`).
+# Клиенты (панель Hermes, dsh, OWU) строят список выбора из этого ответа — гость видел модель,
+# которая гарантированно не работает. Решение владельца 2026-11-30: стенд объявляет **одну**
+# внешнюю модель.
+#
+# Как: nginx отдаёт статический OpenAI-совместимый список. Маршрут `/v1/models` (Prefix) на тех же
+# хостах ведёт в этот Service, остальные пути остаются на аплинке DeepSeek (`llm-svc`/`llm` Ingress
+# с `higress.io/destination: deepseek.dns`). Auth, DLP, страж и квоты живут на домене и применяются
+# к запросу до маршрутизации — без ключа по-прежнему `401`.
+#
+# Второй файл — `hermes-catalog.json`: манифест каталога Hermes (`model_catalog.providers.<name>.url`),
+# чтобы панель показывала ровно две модели двух провайдеров (`llm-svc` → `deepseek-flash`,
+# `gpustack` → `Qwen3.8-27B-UD`) и не зависела от live-списка GPUStack (там видны только запущенные
+# модели, а 27B резидентной не держится — ADR-0007).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-model-catalog
+  namespace: llm
+data:
+  default.conf: |
+    server {
+      listen 80;
+      location = /v1/models {
+        default_type application/json;
+        alias /usr/share/nginx/html/models.json;
+      }
+      location = /hermes-catalog.json {
+        default_type application/json;
+        alias /usr/share/nginx/html/hermes-catalog.json;
+      }
+      location / { return 404; }
+    }
+  models.json: |
+    {"object":"list","data":[{"id":"deepseek-flash","object":"model","created":1760000000,"owned_by":"deepseek"}]}
+  hermes-catalog.json: |
+    {"version":1,"providers":{
+      "llm-svc":{"metadata":{"name":"llm-svc. (внешняя, DLP + страж)"},"models":[{"id":"deepseek-flash","description":"DeepSeek V4.1-Flash за шлюзом стенда"}]},
+      "gpustack":{"metadata":{"name":"GPUStack (локальная)"},"models":[{"id":"Qwen3.8-27B-UD","description":"27B на RTX 5070 Ti, кейс 01"}]}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-catalog
+  namespace: llm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: model-catalog
+  template:
+    metadata:
+      labels:
+        app: model-catalog
+    spec:
+      containers:
+        - name: nginx
+          image: docker.io/library/nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          readinessProbe:
+            httpGet: {path: /v1/models, port: 80}
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/conf.d}
+            - {name: html, mountPath: /usr/share/nginx/html}
+      volumes:
+        - name: conf
+          configMap:
+            name: llm-model-catalog
+            items:
+              - {key: default.conf, path: default.conf}
+        - name: html
+          configMap:
+            name: llm-model-catalog
+            items:
+              - {key: models.json, path: models.json}
+              - {key: hermes-catalog.json, path: hermes-catalog.json}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-catalog
+  namespace: llm
+spec:
+  selector:
+    app: model-catalog
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 80
+---
+# TLS в этом Ingress не объявляется: серт и SNI уже держат `llm`/`llm-svc` ингрессы тех же хостов
+# (`llm-demo-tls`, `llm-svc-wildcard-tls`). Второе объявление того же секрета на тот же хост даёт
+# конфликт у контроллера.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: llm-model-catalog
+  namespace: llm
+spec:
+  ingressClassName: higress
+  rules:
+    - host: llm-svc.demo-ai-lab.ru
+      http:
+        paths:
+          - path: /v1/models
+            pathType: Prefix
+            backend:
+              service:
+                name: model-catalog
+                port: {number: 8080}
+    - host: llm.demo-ai-lab.ru
+      http:
+        paths:
+          - path: /v1/models
+            pathType: Prefix
+            backend:
+              service:
+                name: model-catalog
+                port: {number: 8080}

@@ -87,7 +87,7 @@
 Слои конфигурации: бандл профиля → `cordis.patch.yml` профиля → home-патч → **`--patch`**. Конфиг
 стенда живёт в последнем слое: ConfigMap `dsh-config` → `/etc/dsh/overlay.yml`, применяется при каждом
 старте. `settings.yaml` в этой версии не используется (§0) — правка в git + рестарт пода вместо дрейфа
-конфигурации в PVC (у `her.` конфиг, наоборот, в томе).
+конфигурации в PVC (у `hm.` конфиг, наоборот, в томе).
 
 ```yaml
 # overlay.yml (фрагмент; значения ключей — из env, Secret dsh-models)
@@ -273,7 +273,7 @@ L7-путями, инвариантом каталога и проверками
 
 | # | Что | Приёмка |
 |---|---|---|
-| **W1** | `scripts/dsh_secrets.sh`, каталог `gitops/apps/dsh/`, образ собран и запушен, пин по дигесту | ✅ Secret'ы на месте; `ghcr.io/msklv/dsh@sha256:c930c026…9be6` в манифесте; анонимный pull проходит (пакет public) |
+| **W1** | `scripts/dsh_secrets.sh`, каталог `gitops/apps/dsh/`, образ собран и запушен, пин по дигесту | ✅ Secret'ы на месте; `ghcr.io/msklv/dsh@sha256:d02f4571…d7f5` в манифесте; анонимный pull проходит (пакет public) |
 | **W2** | PVC, ConfigMap (`overlay.yml` вместо `settings.yaml`), под + сайдкар | ✅ `dsh 2/2 Running` на k8s-05; лог: `listening on <pod IP>:3080` + напечатанный URL; `/launch` публикует страницу |
 | **W3** | web за прокси без SSO (внутренняя проверка) | ✅ из пода: `/` с cookie → 200 `text/html`, 40 102 байта. `port-forward` **не работает** — слушатель на адресе пода, не на loopback: проверка идёт `kubectl exec … curl -H 'Host: dsh.demo-ai-lab.ru' http://<podIP>:3080/` |
 | **W4** | модели (§4) | ✅ локальная: `--profile headless --patch overlay-local.yml` → ответ `работает` от `Qwen3.8-27B-UD`. ⏳ внешняя: `POST` доходит до `llm-svc.` и падает `503 guard unavailable` — поднять `Qwen3Guard-Gen-4B` (с 27B на одной карте не сядет) |

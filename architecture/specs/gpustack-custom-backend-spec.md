@@ -260,7 +260,7 @@ replicas 1, worker `k8s-04` (GPU авто; при отказе валидаци�
 `n_ctx = 128000`, нет `no kernel image` / `cudaMalloc failed`.
 
 **B5 — приёмка функционала и скорости.** `API Keys → Create` — **новый** ключ `beellama-test`, доступ только к
-`Qwen3.8-27B-UD`; существующие (`owu`, `spk`, `rag`, `her`) не трогать — иначе после возврата моделей они
+`Qwen3.8-27B-UD`; существующие (`owu`, `spk`, `rag`, `hm`) не трогать — иначе после возврата моделей они
 получат `403 Not allowed to access model` (OWU с 11-02 живёт на своём ключе `owu-all`, `owu-spec` §7.2).
 Затем через `api.` этим ключом: `GET /v1/models` → `Qwen3.8-27B-UD`; `POST /v1/chat/completions`
 (`max_tokens: 800`, «17*23») → `391`, `reasoning_tokens > 0`; `draft acceptance` ≥ 0.55 в логах инстанса;

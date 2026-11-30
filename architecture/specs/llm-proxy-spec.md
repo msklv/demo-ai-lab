@@ -2,14 +2,13 @@
 
 > **Версия:** v1.3 (2026-11-05) · **Статус:** **развёрнуто 2026-10-29**, два хоста — `llm.` (JWT Keycloak)
 > и `llm-svc.` (статический ключ для сервисов). Приёмка по §4: `llm.` без токена → `401`,
-> `llm-svc.` с ключом → `200` (`/v1/models` отдаёт `deepseek-flash`, `deepseek-v4-pro`), без ключа → `401`;
+> `llm-svc.` с ключом → `200`, без ключа → `401`; **разрешена одна модель — `deepseek-flash`**,
+> вызов `deepseek-v4-pro` отбивается на шлюзе `403` (`llm-model-block`, 2026-11-30);
 > **P4-стрим (SSE ≥180 с) не снят**. Сценарий **ADR-0008**, **шаг 3 демо**. Решение и границы — в ADR-0008, здесь механика.
 > **С 2026-11-02 (ревизия ADR-0008) в работе только `llm-svc.`** со статическим ключом: поднаправление
 > «ключи от SSO» (`llm.`, JWT Keycloak) приостановлено, поэтому фазы P1–P6 ниже описывают оба хоста,
 > но исполняются/принимаются по сервисному пути; `llm.` не снимается.
-> **2026-11-05:** предел тела запроса на llm-хостах поднят с 32 КиБ (HTTP/1.1) / 64 КиБ (HTTP/2) до
-> **1 МиБ** — шлюз отбивал `413 Payload Too Large` RAG-чаты OWU (тело 33 617 B). Замеры, причины и
-> правка — §2.1.
+> **2026-11-05:** предел тела на llm-хостах — **1 МиБ** (было 32/64 КиБ, `413` на RAG-чатах OWU), разбор — §2.1.
 > **Цель:** маршрут `llm.` со своей авторизацией, DLP, стражем, лимитами и аудитом; все средства
 > защиты — на стенде (см. ADR-0008, принципы 1–3). Буква фаз — **P** (F/E/K/M/G/O/S/D/Y/L заняты).
 
@@ -18,6 +17,8 @@
 | Параметр | Решение | Обоснование |
 |---|---|---|
 | Провайдер | `ai-proxy`, `provider.type: deepseek`, `apiTokens` из Secret, домен `api.deepseek.com` | провайдер есть на пине: `plugins/wasm-go/extensions/ai-proxy/provider/deepseek.go` в теге `v2.1.9` |
+| Модели | **одна — `deepseek-flash`**; вызов `deepseek-v4-pro` отбивается `403` (`WasmPlugin llm-model-block`, `gitops/apps/llm/63-wasm-model-block.yaml`) | у `ai-proxy` v2.1.9 нет allowlist моделей, только `modelMapping`; блок по телу — `request-block` с `block_bodies` в фазе AUTHN (после `key-auth`, поэтому без ключа остаётся `401`). Решение владельца 2026-11-30, ревизия ADR-0008 |
+| Каталог `/v1/models` | статический, из `model-catalog` (`nginx`, `gitops/apps/llm/64-model-catalog.yaml`): одна модель; маршрут `/v1/models` на `llm.`/`llm-svc.` ведёт в этот Service, остальные пути — на аплинк DeepSeek | `ai-proxy` ответы не фильтрует, поэтому иначе клиенты (панель Hermes, dsh, OWU) строят список выбора по каталогу провайдера и видят запрещённую модель. Тот же Service отдаёт `hermes-catalog.json` для `model_catalog.providers.<name>.url` |
 | Авторизация | **JWT Keycloak realm `dev`**, grant `client_credentials`, TTL access-token 5 мин + **отдельный хост `llm-svc.` со статическим `x-api-key`** для сервисов, у которых нет Keycloak-клиента | без статических ключей на пользовательском хосте: `key-auth` положил бы креды в конфиг плагина, т.е. в gitops. Два хоста, а не два плагина на одном: на одном домене Higress требует прохождения **обоих** auth-плагинов, ответы конкурируют по фазам (проверено). DLP/страж/квоты/`ai-proxy` привязаны к обоим доменам |
 | Проверка подписи | `jwt-auth`: `issuer` + **inline JWKS** (публичные ключи) | в v2.1.9 `jwks` — строка JSON, загрузки по URL нет |
 | Проверка `aud`/ролей | `opa`-политика (`aud` содержит `llm` **или** роль `llm.invoke`) | `jwt-auth` проверяет только подпись, `iss`, `exp` — `aud` и scopes не проверяет |
@@ -94,7 +95,7 @@ kubectl -n higress-system exec <pod> -c higress-gateway -- curl -s localhost:150
 
 ## 3. Токены: как формируются
 
-- **Сервисы** (`owu`, `her`, `dsh`): `POST https://auth.demo-ai-lab.ru/realms/dev/protocol/openid-connect/token`,
+- **Сервисы** (`owu`, `hm`, `dsh`): `POST https://auth.demo-ai-lab.ru/realms/dev/protocol/openid-connect/token`,
   `grant_type=client_credentials`, `client_id=llm-<svc>`, секрет — из Secret сервиса (не git).
   В токене: `iss`, `azp=llm-<svc>`, `aud` c `llm`, роль `llm.invoke`, `exp` ≈ +5 мин.
 - **Человек напрямую** (сцена, приёмка): публичный клиент `smoke-cli` с direct access grant — токен
@@ -129,8 +130,9 @@ Deployment OPA (Apache-2.0, политика в ConfigMap, `serviceSource: k8s`)
 ### P4 — маршрут и `ai-proxy`
 Ingress `llm` + `Certificate` (ns маршрута) + `WasmPlugin ai-proxy` (`provider.type: deepseek`,
 `apiTokens` из Secret `llm-deepseek`, `modelMapping`).
-Приёмка: `POST /v1/chat/completions` с `deepseek-flash` → `200` и ответ провайдера;
-`GET /v1/models` → список моделей DeepSeek; ключ провайдера в логах и заголовках не появляется.
+Приёмка: `POST /v1/chat/completions` с `deepseek-flash` → `200` и ответ провайдера; с `deepseek-v4-pro` →
+`403 model_not_enabled`; без ключа → `401`; `GET /v1/models` — каталог провайдера (шлюз ответы не
+фильтрует, поэтому Pro в нём виден, но не обслуживается); ключ провайдера в логах и заголовках не появляется.
 
 ### P4-стрим — SSE через аплинк (критерии R-P5)
 

@@ -236,7 +236,6 @@ version = 3
 |---|---|
 | Бэкенд | `vllm-rocm-igpu-custom` — имя **обязано** оканчиваться на `-custom` (иначе `400 must end with '-custom'`), `custom_framework: rocm`, health `/health` |
 | Образ | `docker.io/gpustack/runner:rocm7.2-vllm0.25.1` (vLLM ровно пина 0.25.1). В `PYTORCH_ROCM_ARCH` есть gfx1100/1101, `gfx1103` — нет, поэтому запуск только с `HSA_OVERRIDE_GFX_VERSION=11.0.0`: карта рапортует gfx1100 и грузит gfx1100-ядра |
-`bge-m3-fp16` и `bge-reranker-v2-m3-fp16` — **fp16**, по 1.08 GiB, лежат в `/var/lib/gpustack/models` на `k8s-01`. fp16 — не косметика: claim считается от размера файлов, fp32-каталог даёт 3.04 GiB и в 8-ГиБ карту рядом с занятым не влезает
 | Селектор | `gpu_selector.gpu_ids: ["k8s-01:rocm:0"]`, `gpus_per_replica: 1` |
 | Параметры | `--served-model-name <имя> --runner pooling --convert embed|classify --enforce-eager --max-model-len 4096 --max-num-seqs 8 --gpu-memory-utilization 0.12 --no-enable-prefix-caching` |
 | Маршрут | `/v1/embeddings` и `/v1/rerank` на `api.demo-ai-lab.ru`. Model route создаётся автоматически при создании модели (в объекте модели поля `enable_model_route` **нет** — API его не отдаёт и не хранит, `None`), поэтому проверять маршрут не флагом, а `GET /v1/models` через `api.`: в списке должны быть `bge-m3` и `bge-reranker-v2-m3` |
@@ -336,7 +335,7 @@ version = 3
 | Модель LLM | `gemma-4-12B-it-qat-w4a16-ct`, vLLM, `max-model-len 8192`, util 0.68 | UI → статус `Running`; Playground отвечает |
 | ASR | `whisper-large-v3-turbo`, util 0.15, ctx 448 (`/v1/audio/transcriptions`) | транскрипция короткого файла |
 | Эмбеддинги | `bge-m3` — на 780M (ADR-0007), в наборе 5070 Ti её нет | `/v1/embeddings` через iGPU-эндпоинт |
-| Ключи API | один ключ на демо-потребителя (`owu`, `rag`, `her`, `dsh`) с квотой | UI → `API Keys` |
+| Ключи API | один ключ на демо-потребителя (`owu`, `rag`, `hm`, `dsh`) с квотой | UI → `API Keys` |
 | SSO | клиент `gps`, redirect `<server-url>/auth/oidc/callback` (после K1–K7) | вход через `auth.demo-ai-lab.ru` |
 | Роут наружу | Ingress + `Certificate` (G6) | `curl` из LAN и снаружи |
 
@@ -611,7 +610,7 @@ kubectl -n gpustack get pods -o wide
 | Ротация registration token | удалить Secret `registration-token` → `scripts/gpustack_secrets.sh --init` (сгенерирует заново) → перезапустить DS воркеров (`rollout restart ds/gpustack-worker ds/gpustack-worker-nvidia`) |
 | Секреты (DR) | `scripts/gpustack_secrets.sh` — проверка; `--init` создаёт `registration-token`, `gpustack-jwt-key`, `gpustack-oidc` (OIDC-секрет — из `keycloak-clients.local.md`/env). Argo эти три Secret не трекает |
 | Вспомогательные релизы | `kueue`, NFD, device-manager, csi-s3, csi-nfs — **helm, не Argo**: values в `gitops/infra-apps/gpustack/values/`, команда переустановки в шапке файла; `helm list -n gpustack` показывает только их (релиз `gpustack` из helm убран 2026-11-14) |
-| Ротация ключей API | UI → `API Keys`; старый ключ удалить, конфиги потребителей (`owu`/`rag`/`her`/`dsh`) обновить синхронно |
+| Ротация ключей API | UI → `API Keys`; старый ключ удалить, конфиги потребителей (`owu`/`rag`/`hm`/`dsh`) обновить синхронно |
 | Остановка GPU-нагрузки | UI → модель `Stop` (не `kubectl scale` — состояние разъедется) |
 
 ## 8. Риски

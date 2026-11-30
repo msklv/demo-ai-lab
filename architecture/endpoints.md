@@ -36,7 +36,7 @@
 | `doc` | [`doc.demo-ai-lab.ru`](https://doc.demo-ai-lab.ru) | Docling: OCR/разбор на `/`; MCP `/mcp` — только in-cluster | нет | работает |
 | `spk` | [`spk.demo-ai-lab.ru`](https://spk.demo-ai-lab.ru) | Speakr (транскрибация, саммари через `llm-svc.`) | SSO + локальная форма (запасной вход) | работает |
 | `ysrch` | внешнего адреса нет | Yandex Search MCP `/mcp` — только in-cluster | ключ Search API внутри сервиса | работает (в каталоге `mcp.`) |
-| `dsh` | [`dsh.demo-ai-lab.ru`](https://dsh.demo-ai-lab.ru) | DeepSeek Harness (агент-харнесс) | SSO через `oauth2-proxy` (`dsh`, confidential) | план (`dsh-spec`) |
+| `dsh` | [`dsh.demo-ai-lab.ru`](https://dsh.demo-ai-lab.ru) | DeepSeek Harness (агент-харнесс) | SSO через `oauth2-proxy` (`dsh`, confidential), вход — `/launch` | работает (W1–W7, `dsh-spec`) |
 | `hm` | [`hm.demo-ai-lab.ru`](https://hm.demo-ai-lab.ru) | Hermes Agent: панель `/`, gateway 8642 не публикуется | SSO (public+PKCE, `hm`); `/api/status`, `/api/health` → `404` | работает |
 | `mcp` | [`mcp.demo-ai-lab.ru`](https://mcp.demo-ai-lab.ru) | MCP Registry: витрина `/`, API `/v0`, `/docs` | чтение публично; публикация — доменный токен; админ — OIDC (`mcp`) | работает |
 | `argo` | [`argo.demo-ai-lab.ru`](https://argo.demo-ai-lab.ru) | Argo CD | собственный вход Argo CD | только LAN (`403` снаружи) |

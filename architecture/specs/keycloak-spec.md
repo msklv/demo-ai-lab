@@ -399,7 +399,7 @@ spec:
 | `rag` | confidential | standard flow | уточнить по доке/логу RAGFlow | шаг 2 |
 | `spk` | confidential | standard flow | уточнить по доке/логу Speakr | шаг 2 |
 | `dsh` | `dsh` | public, PKCE (вход через шлюз) | у dsh нативного OIDC нет: SSO ставит Higress (ADR-0012) | шаг 4 |
-| `her` | confidential | standard flow | уточнить по доке/логу Hermes | шаг 4 |
+| `hm` | **public** + PKCE S256 | standard flow | redirect `https://hm.demo-ai-lab.ru/auth/callback` (`hermes-spec` §5) | шаг 4 |
 | `mcp` | **public** (требование реестра) | standard flow + direct access grants | — | админ/права публикации в MCP Registry (`MCP_REGISTRY_OIDC_*`): реестр принимает **ID-token** с `aud=mcp`, client-credentials не годятся. Сид пока создаёт confidential+service account — подлежит правке (M-O1 в `architecture/specs/mcp-registry-spec.md`), шаг 2 (ADR-0005) |
 
 Все clientId — **короткие имена хостов** (`architecture/endpoints.md`): сервис опознаётся одинаково в
@@ -644,7 +644,7 @@ kubectl -n keycloak get pods
 6. **Docling — без SSO** (решение 2026-10-24): маршрут `doc.*` публичный,
    OIDC-клиента нет; режим доступа и принятые ограничения — локальный отчёт ИБ. Если понадобится
    закрыть — не Keycloak'ом, а плагинами Higress (`key-auth`/`jwt-auth`/`ip-restriction` + лимиты).
-7. **Состав сервисов за SSO (решение 2026-10-24):** клиенты `owu`, `rag`, `spk`, `her`, `dsh`,
+7. **Состав сервисов за SSO (решение 2026-10-24):** клиенты `owu`, `rag`, `spk`, `hm`, `dsh`,
    `gps` — все через confidential + standard flow; `doc` — без SSO (публичный маршрут). Имена клиентов = короткие
    имена хостов, полный список адресов и соответствие «хост ↔ clientId» — `architecture/endpoints.md`.
    Redirect URI для каждого сервиса берётся из его доки/лога при первом деплое (не угадывается).
