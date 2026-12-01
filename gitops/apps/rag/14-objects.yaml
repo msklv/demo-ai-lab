@@ -20,6 +20,17 @@ spec:
         app.kubernetes.io/part-of: demo-ai-lab
     spec:
       priorityClassName: demo-stand-critical
+      # Весь стек — только k8s-05 (спека §1): там 30,5 GiB и прямой выход в реестр.
+      # k8s-04 тянет образы через внешний proxy 81.85.51.183:24321 и сейчас получает
+      # `connection refused` (ImagePullBackOff), поэтому «пусть уедет куда влезет» — не вариант.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [k8s-05]
       containers:
         - name: minio
           image: pgsty/silo:RELEASE.2026-08-06T00-00-00Z@sha256:da1284931914c3de5fc8e8ad0c43b88e4eb930d20064b36867daba4dfd546a00
