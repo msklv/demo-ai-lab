@@ -8,7 +8,7 @@
     export GPUSTACK_API_KEY=<ключ tts-demo>
     export GPUSTACK_API_BASE=https://api.demo-ai-lab.ru   # необязательно, это значение по умолчанию
     python3 scripts/tts_demo.py --text-file /tmp/text.txt \
-        --ref-audio architecture/specs/tts-voice-clone-ref-01.wav --out /tmp/qwen.wav
+        --ref-audio examples/audio/tts-voice-clone-ref-01.wav --out /tmp/qwen.wav
 
     # второй ход: CosyVoice3 требует транскрипт референса
     python3 scripts/tts_demo.py --model CosyVoice3-0.5B --ref-text "транскрипт референса" …

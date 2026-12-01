@@ -149,6 +149,14 @@ python3 scripts/env_health.py --expect-open-world  # мир должен вид�
 `--stdin` (лог из stdin вместо `kubectl`), `--last N` (сколько запросов в таблице), `--json <файл>`,
 `--events-only` (только ответы плагинов: страж/DLP/квоты).
 
+### llm_probe.py — две пробы защит маршрута (кейс 02)
+
+Два запроса и два вердикта: DLP (`0/9` — цифры модель считает, ПДн не видит) и страж (`403` на
+джейлбрейк, обычный запрос следом — `200`). Ключ — `LLM_SVC_KEY` или `svc_api_key=` из `llm.local.md`;
+значение в вывод не попадает. Флаги: `--host`, `--key-file`, `--json`, `--dlp-only`, `--timeout`.
+Коды: `0` — обе защиты работают, `1` — расхождение, `2` — нет ключа, `3` — страж не поднят.
+Сценарий показа — `cases/02-proxy-dlp-guard.md`, тексты проб — `examples/02-proxy-dlp-guard.md`.
+
 ### tts_demo.py — синтез речи с клоном голоса (кейс 08)
 
 Один запрос в `/v1/audio/speech` вместе с референсом и замер: время ответа, длительность и частота
@@ -157,7 +165,7 @@ python3 scripts/env_health.py --expect-open-world  # мир должен вид�
 `architecture/specs/tts-spec.md` §5.
 
 ```bash
-python3 scripts/tts_demo.py --text-file /tmp/text.txt --ref-audio architecture/specs/tts-voice-clone-ref-01.wav
+python3 scripts/tts_demo.py --text-file /tmp/text.txt --ref-audio examples/audio/tts-voice-clone-ref-01.wav
 python3 scripts/tts_demo.py --model CosyVoice3-0.5B --ref-text "<транскрипт>" --text-file /tmp/text.txt …
 ```
 
