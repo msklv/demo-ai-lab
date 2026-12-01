@@ -32,7 +32,7 @@
 | Тексты (саммари, заголовки, Inquire) | **внешняя модель через `llm-svc.`** (решение владельца 2026-11-02): `TEXT_MODEL_BASE_URL=https://llm-svc.demo-ai-lab.ru/v1`, `TEXT_MODEL_API_KEY` = статический ключ `llm-svc` (Secret, вне git), `TEXT_MODEL_NAME=deepseek-flash`. Speakr (OpenAI SDK) шлёт его как `Authorization: Bearer` — на `llm-svc.` это отдельный consumer `llm-svc-bearer` (см. `llm-proxy-spec.md` §P5) | без них транскрипт работает, саммари падает. Маршрут fail-closed (ADR-0008 п.2): пока страж не поднят, `llm-svc` отвечает `503` — это ожидаемое поведение, а не ошибка клиента. Раньше здесь был GPUStack `gemma-4-12B` |
 | Страж внешнего маршрута | **целевая настройка 2026-11-02 (веб-интерфейс GPUStack/Higress): внешний ID стража — `Qwen3Guard-Gen-4B` (не меняется), исполнитель — `Qwen3Guard-Gen-0.6B`** | одна 5070 Ti = 15.93 GiB: `4B` держит 12.74 GiB и не уживается с ASR (проверено 02.11: `whisper-turbo` → `replicas=0`, транскрибация `404`); `0.6B` ≈1.4 GiB + `whisper-turbo` ≈2.3 GiB = ≈3.7 GiB. По ID `Qwen3Guard-Gen-4B` работают два маршрута Higress (`ai-route-route-4.internal` + `ai-route-route-4.fallback.internal`), поэтому плагин `llm-qwen-guard` и потребители при смене версии стража не перенастраиваются; модель `Qwen3Guard-Gen-4B` в GPUStack держим остановленной как резерв |
 | Кодеки и бюджеты LLM | `AUDIO_UNSUPPORTED_CODECS=aac` (aac конвертируется в mp3 **до** отправки), `TITLE_MAX_TOKENS=4000`, `SUMMARY_MAX_TOKENS=32000`, `EVENT_MAX_TOKENS=8000` | GPUStack/vox-box не принимает контейнер `audio/aac` — отвечает телом `{"status_code":400,"detail":"Unsupported file format: audio/aac"}` **при HTTP 200**, из-за чего Speakr видел «200 без текста» и валил запись в FAILED; дефолтные `max_tokens` (5000/3000) больше контекста модели → 400 на заголовке и саммари |
-| SSO | `ENABLE_SSO=true`, `SSO_DISCOVERY_URL=https://auth.demo-ai-lab.ru/realms/dev/.well-known/openid-configuration`, `SSO_CLIENT_ID=spk`, `SSO_REDIRECT_URI=https://spk.demo-ai-lab.ru/auth/sso/callback`, `SSO_AUTO_REGISTER=true`, `SSO_DISABLE_PASSWORD_LOGIN=true` (с 2026-11-30) | Authlib 1.6.x в образе; callback в коде `/auth/sso/callback`. При `true` локальная форма `/login` не отдаётся — единственный вход Keycloak (проверено 28.10.2026 и подтверждено 30.11). До 30.11 стояло `false`: пароль bootstrap-админа держали запасным входом |
+| SSO | `ENABLE_SSO=true`, `SSO_DISCOVERY_URL=https://auth.demo-ai-lab.ru/realms/dev/.well-known/openid-configuration`, `SSO_CLIENT_ID=spk`, `SSO_REDIRECT_URI=https://spk.demo-ai-lab.ru/auth/sso/callback`, `SSO_AUTO_REGISTER=true`, `SSO_DISABLE_PASSWORD_LOGIN=true` (с 2026-11-30) | Authlib 1.6.x в образе; callback в коде `/auth/sso/callback`. При `true` форма пароля **скрыта**: на `/login` видна только кнопка Keycloak, а парольная форма остаётся за ссылкой «admin login» и принимается **только у администратора** (код: `if password_login_disabled and not user.is_admin` → отказ). Полностью убрать админский вход приложение не умеет — это его граница, не наша настройка. До 30.11 стояло `false`: форма была основной |
 | Регистрация | `ALLOW_REGISTRATION=false` | в коде дефолт `true` (`auth.py`) — за периметром это открытая саморегистрация |
 | Ingress | `Ingress` класс `higress` + `Certificate spk-demo-tls` (ClusterIssuer `letsencrypt-wildcard`) в ns `spk` | правило E-серии; ingress-настройки чарта нет — пишем сами |
 | Пробы | `livenessProbe`/`readinessProbe` **TCP 8899** | эндпоинта `/health` нет, `GET /` → 302; TCP-проба безопаснее httpGet по редиректу |
@@ -143,9 +143,10 @@ containers:
 | обязательный claim | `email_verified=true` (иначе `SSO_REQUIRE_VERIFIED_EMAIL=true` режет вход) |
 
 Сидинг — `scripts/keycloak_seed.py` (идемпотентный upsert). Пользователь `admin-test@demo-ai-lab.ru`
-входит как SSO-админ. Парольного входа нет: `SSO_DISABLE_PASSWORD_LOGIN=true` (решение владельца
-2026-11-30), локальная форма `/login` не отдаётся — при недоступном Keycloak войти нельзя.
-Аккаунт bootstrap-админа (`admin@demo-ai-lab.ru`) остаётся владельцем данных, но не способом входа.
+входит как SSO-админ. `SSO_DISABLE_PASSWORD_LOGIN=true` (решение владельца 2026-11-30): на `/login`
+только кнопка Keycloak, парольная форма скрыта. Запасной вход де-факто остался — но лишь для
+**администратора** и через скрытую ссылку «admin login» (не-админам при `true` вход по паролю
+отклоняется с `passwordLoginDisabled`).
 
 ## 6. Фазы и приёмка
 
@@ -175,7 +176,7 @@ kubectl -n spk exec deploy/speakr -- python -c "import sqlite3;print(sqlite3.con
 
 Вход через Keycloak → `/auth/sso/callback` → пользователь создан (`source=SSO`).
 Приёмка: вход `admin-test@` и `user-test@`; `ALLOW_REGISTRATION=false` проверен — формы регистрации нет;
-локальной формы пароля нет (единственный путь — Keycloak).
+форма пароля скрыта, вход только через Keycloak; ссылка «admin login» открывает форму лишь админу.
 
 ### S5. Транскрибация (ядро приёмки)
 
@@ -218,7 +219,7 @@ curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 https://spk.demo-ai-lab.r
 | **R-S3** | SQLite + RWO: один под, `Recreate`; при потере узла простой до переаттача | RTO 1–3 мин, репетиция; в сценарии шага 2 spk — не первый слайд |
 | **R-S4** | `gunicorn --timeout 600`: загрузка/обработка дольше 10 минут рвётся на уровне приложения | лить готовые файлы; очередь внутри приложения уже принятого файла не страдает; большие записи резать |
 | **R-S5** | `ALLOW_REGISTRATION` по умолчанию `true` | явный `false` + проверка в S4 |
-| **R-S10** | Keycloak недоступен → входа в Speakr нет вообще: парольная форма отключена (`SSO_DISABLE_PASSWORD_LOGIN=true`), других путей в приложение нет | принято владельцем 2026-11-30; Keycloak ×2 реплики + `jdbc-ping`. Восстановление — сначала IdP, не под Speakr |
+| **R-S10** | Keycloak недоступен → рядовой пользователь войти не может; запасной путь — только скрытая форма «admin login» с паролем администратора (`SSO_DISABLE_PASSWORD_LOGIN=true` режет не-админов) | принято владельцем 2026-11-30; Keycloak ×2 реплики + `jdbc-ping`. Пароль админа — в `spk-admin.local.md`, не в git |
 | **R-S6** | `SSO_REQUIRE_VERIFIED_EMAIL=true` и Keycloak без `email_verified` → вход режется | проверить claim в токене при S4; при необходимости — пользователям выставить verified в Keycloak |
 | **R-S7** | Диаризации нет: расшифровка «кто говорил» недоступна | зафиксировано в §1; при требовании — отдельный контейнер WhisperX ASR (второй потребитель VRAM, вне бюджета ADR-0007) |
 | **R-S8** | Образ от root, старый Flask-стек, AGPL-3.0 | только внутри стенда, наружу — публичный сервис без админ-функций; лицензия не используется в продукте |

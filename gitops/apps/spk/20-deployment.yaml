@@ -56,10 +56,10 @@ spec:
               value: "https://spk.demo-ai-lab.ru/auth/sso/callback"
             - name: SSO_AUTO_REGISTER
               value: "true"
-            # true: единственный путь в приложение — Keycloak (решение владельца 2026-11-30).
-            # При false остаётся локальная форма /login по email/паролю (bootstrap-админ) —
-            # она и была «запасным входом» до этой правки. Цена: при недоступном Keycloak
-            # войти нельзя ничем, кроме восстановления доступа к IdP.
+            # true: на /login только кнопка Keycloak (решение владельца 2026-11-30). Форма пароля
+            # скрыта в разметке и открывается ссылкой «admin login» — приложение принимает её
+            # ТОЛЬКО у администратора (не-админам отвечает passwordLoginDisabled). До правки
+            # форма была основной; цена — при недоступном IdP рядовой гость войти не может.
             - name: SSO_DISABLE_PASSWORD_LOGIN
               value: "true"
             - name: SESSION_COOKIE_SECURE
