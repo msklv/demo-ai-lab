@@ -1,7 +1,8 @@
-# R9 — публикация https://rag.demo-ai-lab.ru (спека §1, §9).
-# TLS — свой Certificate от ClusterIssuer `letsencrypt-http01` (как `hm.`): DNS-01 на стенде
-# не работает. До приёмки входа (SSO нет — спека §6) хост закрыт LAN-гейтом `lan-only-ui`:
-# правила добавлены в `gitops/infra-apps/infra/lan-only-ui.yaml`, снаружи — 403.
+# R9 — публикация https://rag.demo-ai-lab.ru (спека §1, §9, решение владельца 01.12: наружу, без LAN-гейта).
+# TLS — копия wildcard `demo-wildcard-tls` (`*.demo-ai-lab.ru`, LE, до 17.01.2027) в ns rag.
+# Почему не сразу свой серт: HTTP-01 идёт по редиректу http→https, а шлюз для нового хоста не
+# отдаёт TLS, пока у него нет секрета — курица и яйцо. Wildcard закрывает bootstrap; Certificate
+# `rag-demo` остаётся для персонального серта, после его Ready `secretName` переключается на `rag-demo-tls`.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -31,7 +32,7 @@ spec:
   tls:
     - hosts:
         - rag.demo-ai-lab.ru
-      secretName: rag-demo-tls
+      secretName: rag-wildcard-tls
   rules:
     - host: rag.demo-ai-lab.ru
       http:
