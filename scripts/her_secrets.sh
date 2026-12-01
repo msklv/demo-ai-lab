@@ -9,8 +9,8 @@
 #   ./scripts/her_secrets.sh          # создать/обновить Secret и вывести только имена ключей
 #
 # Запускать ДО первого sync'а: без Secret под висит в CreateContainerConfigError.
-# `llm_svc_key` заводится отдельным потребителем `llm-svc-her` (спека §3) — до его появления берём
-# существующий ключ `llm-svc.`, чтобы не блокировать деплой.
+# `llm_svc_key` — ключ потребителя `llm-svc-her` (спека §3): своё ведро квоты и отдельный отзыв.
+# Фолбэк на общий `svc_api_key` остаётся, но по умолчанию панель ходит своим ключом.
 set -euo pipefail
 # shellcheck disable=SC1091  # путь к библиотеке динамический: $0
 . "$(dirname "$0")/lib/secrets_common.sh"
@@ -38,12 +38,16 @@ fi
 sc_need_file "$SRC"
 sc_need_file "$LLM"
 
-llm_key=$(sc_val_eq svc_api_key "$LLM")
+# Ключ потребителя `llm-svc-her` (своё ведро квоты, отдельный отзыв — hermes-spec §3).
+# Фолбэк на общий `svc_api_key` — только если в hm.local.md поля ещё нет.
+llm_own_key=$(sc_val llm_svc_key "$SRC" || true)
+case "$llm_own_key" in ""|TBD) llm_key=$(sc_val_eq svc_api_key "$LLM") ;;
+  *) llm_key="$llm_own_key" ;; esac
 gpustack_key=$(sc_val gpustack_key "$SRC")
 github_pat=$(sc_val github_pat "$SRC")
 kuvasz_key=$(sc_val kuvasz_mcp_key "$SRC")
 
-sc_need "svc_api_key(llm.local.md)" "$llm_key" 'пустое значение: %s (./scripts/her_secrets.sh --init)'
+sc_need "llm_svc_key(hm.local.md) / svc_api_key(llm.local.md)" "$llm_key" 'пустое значение: %s (./scripts/her_secrets.sh --init)'
 
 sc_ensure_ns "$NS"
 

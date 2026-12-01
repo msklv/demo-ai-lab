@@ -99,18 +99,20 @@ dig +short @192.168.10.1 hm.demo-ai-lab.ru  # 192.168.10.230 — имя уже �
 
 | Файл / объект | Что внутри | Кто читает |
 |---|---|---|
-| `hm.local.md` (корень репо, gitignored) | `llm_svc_key:`, `gpustack_key:`, `kuvasz_mcp_key:` (последний — после ADR-0009), `github_pat:` (для §7.1) | `scripts/her_secrets.sh` (awk `-F': '`), человек при ротации |
+| `hm.local.md` (корень репо, gitignored) | `llm_svc_key:` (ключ `llm-svc-her`), `gpustack_key:`, `kuvasz_mcp_key:` (последний — после ADR-0009), `github_pat:` (для §7.1) | `scripts/her_secrets.sh` (awk `-F': '`), человек при ротации |
 | Secret `her-secrets` (ns `her`) | `HER_LLM_SVC_KEY`, `HER_GPUSTACK_KEY`, `KUVASZ_MCP_TOKEN`, `HER_GITHUB_PAT` (последний — при раскатке H10) | под `hermes` (env), ссылки в `config.yaml` — `${HER_…}`; под `github-mcp` секретов **не** получает (§7.1) |
-| Secret `llm-apikey` (ns `llm`) | ключи потребителей `llm-svc`, `llm-svc-bearer`, **`llm-svc-her`** (новый) | `key-auth` на `llm-svc.` |
+| Secret `llm-apikey` (ns `llm`) | ключи потребителей `llm-svc`/`llm-svc-bearer` (общий, OWU+Speakr) и `llm-svc-her`/`llm-svc-her-bearer` (Hermes) | `key-auth` на `llm-svc.`; `data.json` читает OPA |
 | `keycloak-clients.local.md` | `client_id: hm` (значение не секрет — публичный клиент; в файле фиксируется факт + redirect) | человек, сид Keycloak |
 
 - **Отдельный потребитель `llm-svc-her`.** Ключ Hermes не переиспользует `llm-svc`-ключ OWU/Speakr:
   `key-auth` присваивает `X-Mse-Consumer`, а на нём висят квоты `ai-token-ratelimit`
   (`gitops/apps/llm/62-wasm-token-ratelimit.yaml`). Отдельный consumer = отдельная квота и
-  отдельный отзыв без перезапуска чужих сервисов. Правка — третий элемент в `consumers`/`keys`
-  шаблона `gitops/apps/llm/templates/wasm-key-auth.yaml.tpl` + значение в `llm-apikey`.
-  Bearer-вариант (`Authorization: Bearer <ключ>`) уже поддержан отдельным consumer'ом
-  `llm-svc-bearer` — Hermes как OpenAI-клиент ходит именно так.
+  отдельный отзыв без перезапуска чужих сервисов.
+  **Сделано 2026-12-01:** в шаблон `wasm-key-auth.yaml.tpl` добавлена пара потребителей на ключ
+  Hermes — `llm-svc-her` (`x-api-key`) и `llm-svc-her-bearer` (`Authorization: Bearer` — так ходит
+  панель как OpenAI-клиент); ключ `svc_her_api_key` в `llm.local.md` → `llm_svc_key` в `hm.local.md`
+  → `HER_LLM_SVC_KEY`. Раздельность измерена: в Valkey два ведра —
+  `…:x-mse-consumer:llm-svc-bearer` (56 729 ток.) и `…:llm-svc-her-bearer` (52).
 - Ключ GPUStack — **свой** (`her-27b`), с доступом только к `Qwen3.8-27B-UD`: кейс 01 показывает
   именно выдачу узкого ключа (case 01, шаг 7). Ключи `owu`/`spk`/`beellama-test` не трогаем.
 - **GitHub PAT — только fine-grained и read-only.** `github_pat:` в `hm.local.md` → `HER_GITHUB_PAT`

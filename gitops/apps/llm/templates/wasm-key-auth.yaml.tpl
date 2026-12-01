@@ -36,6 +36,12 @@ spec:
         credential: <<SVC_API_KEY>>
       - name: llm-svc-bearer
         credential: Bearer <<SVC_API_KEY>>
+      # Отдельный консьюмер Hermes (`hm`): свой ключ → своё ведро квоты и отдельный отзыв
+      # (hermes-spec §3). Раньше панель ходила общим `llm-svc.`, и её расход смешивался с OWU/RAG.
+      - name: llm-svc-her
+        credential: <<SVC_HER_API_KEY>>
+      - name: llm-svc-her-bearer
+        credential: Bearer <<SVC_HER_API_KEY>>
     keys:
       - x-api-key
       - authorization
@@ -49,3 +55,5 @@ spec:
         allow:
           - llm-svc
           - llm-svc-bearer
+          - llm-svc-her
+          - llm-svc-her-bearer

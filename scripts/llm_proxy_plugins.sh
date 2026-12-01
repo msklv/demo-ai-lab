@@ -88,6 +88,13 @@ if [ -z "$SVC_KEY" ]; then
   printf 'svc_api_key= %s\n' "$SVC_KEY" >> "$REPO/llm.local.md"
   echo "ok: сгенерирован svc_api_key и записан в llm.local.md"
 fi
+# Отдельный ключ Hermes (consumer `llm-svc-her`, hermes-spec §3): своё ведро квоты, отдельный отзыв.
+SVC_HER_KEY=$(sed -n 's/^svc_her_api_key= *//p' "$REPO/llm.local.md" 2>/dev/null | tr -d ' \n')
+if [ -z "$SVC_HER_KEY" ]; then
+  SVC_HER_KEY="llm-svc-her-$(python3 -c 'import secrets;print(secrets.token_hex(16))')"
+  printf 'svc_her_api_key= %s\n' "$SVC_HER_KEY" >> "$REPO/llm.local.md"
+  echo "ok: сгенерирован svc_her_api_key и записан в llm.local.md"
+fi
 
 render() { # render <tpl> <placeholder> <value>
   python3 - "$1" "$2" "$3" <<'PY'
@@ -107,7 +114,10 @@ trap 'rm -rf "$OUT"' EXIT
 render "$TPL/wasm-jwt-auth.yaml.tpl" "<<JWKS>>" "'$JWKS'" > "$OUT/10-jwt-auth.yaml"
 render "$TPL/wasm-ai-proxy.yaml.tpl" "<<DEEPSEEK_TOKENS>>" "$TOKENS" > "$OUT/20-ai-proxy.yaml"
 render "$TPL/wasm-ai-qwen-guard.yaml.tpl" "<<GUARD_KEY>>" "$GUARD_KEY" > "$OUT/30-guard.yaml"
-render "$TPL/wasm-key-auth.yaml.tpl" "<<SVC_API_KEY>>" "$SVC_KEY" > "$OUT/40-key-auth.yaml"
+# два плейсхолдера (общий ключ + ключ Hermes) — рендер в два прохода через промежуточный файл
+render "$TPL/wasm-key-auth.yaml.tpl" "<<SVC_API_KEY>>" "$SVC_KEY" > "$OUT/.key-auth.1"
+render "$OUT/.key-auth.1" "<<SVC_HER_API_KEY>>" "$SVC_HER_KEY" > "$OUT/40-key-auth.yaml"
+rm -f "$OUT/.key-auth.1"
 
 if [ "$DRY_RUN" = 1 ]; then
   for f in "$OUT"/*.yaml; do
@@ -125,7 +135,7 @@ echo "ok: Secret llm/llm-deepseek"
 # тестовые API-ключи для OPA (data.json) — политика читает data.llm.api_keys
 if [ "$DRY_RUN" = 0 ]; then
   TMP=$(mktemp)
-  printf '{"llm":{"api_keys":["%s"]}}' "$SVC_KEY" > "$TMP"
+  printf '{"llm":{"api_keys":["%s","%s"]}}' "$SVC_KEY" "$SVC_HER_KEY" > "$TMP"
   kubectl create secret generic llm-apikey -n llm --from-file=data.json="$TMP" \
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   rm -f "$TMP"

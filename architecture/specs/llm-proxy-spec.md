@@ -1,6 +1,6 @@
 # Проксирование LLM к внешнему провайдеру (`llm.demo-ai-lab.ru`) — JWT, плагины, приёмка
 
-> **Версия:** v1.3 (2026-11-05) · **Статус:** **развёрнуто 2026-10-29**, два хоста — `llm.` (JWT Keycloak)
+> **Версия:** v1.4 (2026-12-01) · **Статус:** **развёрнуто 2026-10-29**, два хоста — `llm.` (JWT Keycloak)
 > и `llm-svc.` (статический ключ для сервисов). Приёмка по §4: `llm.` без токена → `401`,
 > `llm-svc.` с ключом → `200`, без ключа → `401`; **разрешена одна модель — `deepseek-flash`**,
 > вызов `deepseek-v4-pro` отбивается на шлюзе `403` (`llm-model-block`, 2026-11-30);
@@ -187,7 +187,7 @@ grep -c '^data:' /tmp/stream.out; tail -2 /tmp/stream.out   # чанки и фи
 | GPUStack, страж кейса 03 (ASR) | **`Qwen3Guard-Gen-0.6B`** (`Qwen/Qwen3Guard-Gen-0.6B`, vLLM), ≈1.4 GiB — `replicas=1`, инстанс `Qwen3Guard-Gen-0.6B-3ihgo` на k8s-04 | влезает рядом с `whisper-turbo` (≈2.3 GiB): сумма ≈3.7 из 15.93 GiB. В этом режиме `4B` остановлена; оба варианта отвечают на один ID |
 | Маршруты Higress | `ai-route-route-4.internal` (основной) + **`ai-route-route-4.fallback.internal`** (резервный), у обоих `higress.io/exact-match-header-x-higress-llm-model: Qwen3Guard-Gen-4B`, `destination: 100% model-4-32.static:80` | два маршрута на один внешний ID: пока жив исполнитель 0.6B, запрос с `model: Qwen3Guard-Gen-4B` обслуживается им — прямой вызов вернул `200` за 0.12 с и `model: Qwen3Guard-Gen-0.6B` в ответе |
 | Ключ GPUStack `guard` (id 7) | `allowed_model_names`: `Qwen3Guard-Gen-4B`, `qwen3guard-gen-4b`, `qwen3guard-gen-0.6b`, `guard` | ключ обязан пускать обе версии, иначе резерв даёт `403 Not allowed to access model` → fail-closed |
-| Авторизация `llm-svc.` | `key-auth` с **двумя консьюмерами на один статический ключ**: `llm-svc` (credential = ключ, вход `x-api-key`) и `llm-svc-bearer` (credential = `Bearer <ключ>`, вход `authorization`); `keys: [x-api-key, authorization]` | OpenAI-совместимые клиенты (Speakr, OpenAI SDK) шлют `Authorization: Bearer`, скрипты зала — `x-api-key`. Без второго консьюмера Speakr получал `Request denied by Key Auth check. No Key Authentication information found` (проверено 02.11: 401 → после правки 200) |
+| Авторизация `llm-svc.` | `key-auth`, **четыре консьюмера на два ключа**: `llm-svc` + `llm-svc-bearer` (общий ключ OWU/Speakr/RAG) и `llm-svc-her` + `llm-svc-her-bearer` (ключ Hermes, своё ведро квоты — `hermes-spec` §3); в каждой паре входы `x-api-key` и `Authorization: Bearer`; `keys: [x-api-key, authorization]` | OpenAI-совместимые клиенты (Speakr, OpenAI SDK) шлют `Authorization: Bearer`, скрипты зала — `x-api-key`. Без второго консьюмера Speakr получал `Request denied by Key Auth check. No Key Authentication information found` (проверено 02.11: 401 → после правки 200) |
 | Плагин `llm-qwen-guard` | `serviceHost: api.demo-ai-lab.ru`, `model: Qwen3Guard-Gen-4B`, `failOpen: false`, `timeout: 8000` | рендерится `scripts/llm_proxy_plugins.sh`; при смене версии стража **не перерендеривается** |
 
 Следствие: `llm-svc`/`llm.` отвечают `200` с живым стражем, пока в GPUStack запущена **любая** модель,
@@ -267,6 +267,9 @@ ADR-0008 (решение), ADR-0006 (DLP/страж), ADR-0001 (единстве
 - **v1.1** (2026-11-01): второй хост `llm-svc.` со статическим ключом (переименован из `llm-test.`;
   грабля — домены матчинга в отрендеренных плагинах, §5.1); OOM gateway при reload — лимит поднят до 3072Mi
   (`ansible/values-f8.yaml`, `rollingMaxSurge: 0`).
+- **v1.4** (2026-12-01): **отдельный потребитель Hermes** — `llm-svc-her`/`llm-svc-her-bearer`
+  в `wasm-key-auth` (ключ `svc_her_api_key` в `llm.local.md`, рендер `scripts/llm_proxy_plugins.sh`),
+  раздельные ведра квот в Valkey (`hermes-spec` §3).
 - **v1.2** (2026-11-02): целевая настройка стража в §P5 (внешний ID `Qwen3Guard-Gen-4B` не меняется,
   в кейсе 03 исполняет `0.6B`), второй консьюмер `llm-svc-bearer` на `Authorization: Bearer` (Speakr);
   `llm.` приостановлен (ревизия ADR-0008), маршрут не снят.
