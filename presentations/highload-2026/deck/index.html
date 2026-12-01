@@ -312,15 +312,71 @@
   <div class="num">12</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 13 · разделитель -->
+<!-- 13 · класс движков VRAM+RAM -->
+<section class="slide">
+  <div class="kicker">Не смотрели · выглядит перспективно</div>
+  <h1 style="font-size:52px">Класс движков: VRAM + RAM</h1>
+  <div class="body" style="top:24.5%">
+    <p style="font-size:19px;line-height:1.35;color:#D8D8D8;margin-bottom:13px">Веса живут на трёх уровнях — карта, память узла, диск. Модель больше карты перестаёт быть проблемой, скорость платится процессором. Внутрь не смотрели: на стенде не проверено.</p>
+    <div class="tbl">
+      <div class="tbl__h">Движок · ★</div><div class="tbl__h">Где веса</div><div class="tbl__h">MoE: что умеет</div><div class="tbl__h tbl__h--r">декод, ×эталон</div><div class="tbl__h tbl__h--r">мин. VRAM</div>
+
+      <div class="tbl__c"><b>llama.cpp</b> <span class="tbl__star">137k</span></div>
+      <div class="tbl__c">эксперты первых N слоёв в RAM</div>
+      <div class="tbl__c">оффлоад по слоям, без кэша горячих экспертов и без перекрытия CPU/GPU</div>
+      <div class="tbl__c tbl__c--r tbl__c--ref">1,00</div>
+      <div class="tbl__c tbl__c--r">8 ГБ</div>
+
+      <div class="tbl__c"><b>Strata</b> <span class="tbl__star">49,5k</span></div>
+      <div class="tbl__c">кэш экспертов в VRAM + RAM-бюджет</div>
+      <div class="tbl__c">профиль роутинга, CPU и GPU считают разом, MTP-драфт</div>
+      <div class="tbl__c tbl__c--r">1,56*</div>
+      <div class="tbl__c tbl__c--r">12 ГБ</div>
+
+      <div class="tbl__c"><b>KTransformers</b> <span class="tbl__star">19,7k</span></div>
+      <div class="tbl__c">INT4/INT8 на CPU + GPU-часть</div>
+      <div class="tbl__c">GPTQ на GPU, INT4-эксперты на CPU, EP; нужен AMX/AVX-512</div>
+      <div class="tbl__c tbl__c--r">6–28 tok/s*</div>
+      <div class="tbl__c tbl__c--r">11 ГБ</div>
+
+      <div class="tbl__c"><b>Maya</b> <span class="tbl__star">3,6k</span></div>
+      <div class="tbl__c">кэш + Engram на SSD, до 8 GPU</div>
+      <div class="tbl__c">TP + EP, занятую CPU работу добивает вторая карта</div>
+      <div class="tbl__c tbl__c--r muted">нет A/B</div>
+      <div class="tbl__c tbl__c--r">8 ГБ</div>
+
+      <div class="tbl__c"><b>ik_llama.cpp</b> <span class="tbl__star">3,4k</span></div>
+      <div class="tbl__c">как эталон</div>
+      <div class="tbl__c">тот же путь, свои IQK-ядра на CPU — сильнее на IQ4/IQ5</div>
+      <div class="tbl__c tbl__c--r muted">нет A/B</div>
+      <div class="tbl__c tbl__c--r">8 ГБ</div>
+
+      <div class="tbl__c"><b>ExLlamaV3</b> <span class="tbl__star">1,9k</span></div>
+      <div class="tbl__c">TP/EP + CPU-offload MoE</div>
+      <div class="tbl__c">MoE пойдёт, но только на своих EXL3-весах</div>
+      <div class="tbl__c tbl__c--r muted">нет A/B</div>
+      <div class="tbl__c tbl__c--r">8 ГБ</div>
+
+      <div class="tbl__c"><b>PolyStrata</b> <span class="tbl__star">1,8k</span></div>
+      <div class="tbl__c">движок Strata + свой</div>
+      <div class="tbl__c">35B-A3B — 106 tok/s на 8 ГБ; 13 моделей, свой движок</div>
+      <div class="tbl__c tbl__c--r">1,5–1,8*</div>
+      <div class="tbl__c tbl__c--r">8 ГБ</div>
+    </div>
+    <p class="muted" style="font-size:13.5px;margin-top:12px;line-height:1.4">* публичные замеры самих проектов, не наши. Отсев — от 1000★. 180B в 4 битах просит 89 ГиБ памяти на узел, у нас 30,6: упор в RAM, а не в карту — поэтому класс пока живёт в очереди, а не в кейсах.</p>
+  </div>
+  <div class="num">13</div><div class="vert">HighLoad++ <b>2026</b></div>
+</section>
+
+<!-- 14 · разделитель -->
 <section class="slide slide--cover">
   <div class="section-title">Семь кейсов<span style="color:var(--red)"> +1</span></div>
   <div class="section-sub">Восьмой — голос — в названии доклада не обещан: он просто влез на ту же карту. На каждый кейс один вопрос: что показываем, чем платим, что уходит наружу.</div>
   <div class="section-sub" style="top:calc(37.96% + 268px);font-size:17px;color:#9A9A9A">Карта поменялась: 5060 Ti → 5070 Ti. Кардинально это ничего не добавило, но кейсом 01 стало комфортно пользоваться в синхронном режиме: 36,6 → 81 tok/s на 4K.</div>
-  <div class="num">13</div>
+  <div class="num">14</div>
 </section>
 
-<!-- 14 · кейс 01 -->
+<!-- 15 · кейс 01 -->
 <section class="slide">
   <div class="kicker">Кейс 01 · инференс</div>
   <h1>27B на одной карте</h1>
@@ -341,10 +397,47 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
       </div>
     </div>
   </div>
-  <div class="num">14</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">15</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 15 · наружу -->
+<!-- 16 · кейс 01: квантизация -->
+<section class="slide">
+  <div class="kicker">Кейс 01 · квантизация</div>
+  <h1 style="font-size:52px">4 бита — не все одинаковые</h1>
+  <div class="body" style="top:23.5%">
+    <div class="cols" style="grid-template-columns:42% 1fr;gap:30px">
+      <div>
+        <p style="font-size:18px;line-height:1.4;color:#D8D8D8;margin-bottom:12px">Один размер — разное качество: NVFP4 14,4 ГБ даёт 96,6 % от Q8_0, IQ4_XS 14,6 ГБ — 99,2 %.</p>
+        <div class="rows" style="gap:8px">
+          <div class="row" style="grid-template-columns:92px 1fr;align-items:start">
+            <div class="row__n" style="font-size:13.5px">Q4_K_M</div>
+            <div><div class="row__t" style="font-size:21px">99,97 % · 17,1 ГБ</div><div class="row__d" style="font-size:16px">влезает, но без KV на 128K</div></div>
+          </div>
+          <div class="row" style="grid-template-columns:92px 1fr;align-items:start">
+            <div class="row__n" style="font-size:13.5px">IQ4_XS</div>
+            <div><div class="row__t" style="font-size:21px">99,2 % · 14,6 ГБ</div><div class="row__d" style="font-size:16px">тот же размер, качество выше</div></div>
+          </div>
+          <div class="row" style="grid-template-columns:92px 1fr;align-items:start">
+            <div class="row__n" style="font-size:13.5px">NVFP4</div>
+            <div><div class="row__t" style="font-size:21px">96,6 % · 14,4 ГБ</div><div class="row__d" style="font-size:16px">4 бита не значит «как IQ4»</div></div>
+          </div>
+          <div class="row row--accent" style="grid-template-columns:92px 1fr;align-items:start">
+            <div class="row__n" style="font-size:13.5px">IQ3_S-mtp</div>
+            <div><div class="row__t" style="font-size:21px">99,8 % · 12,12 ГБ</div><div class="row__d" style="font-size:16px">наш квант: GSQ-RCO + MTP, AIME25 и LCB — как у BF16</div></div>
+          </div>
+        </div>
+        <p class="muted" style="font-size:12px;margin-top:11px;line-height:1.4">Серые — внешний PPL к Q8_0, чужие кванты. Красная — <a class="lnk mono" href="https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF/blob/main/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf">Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf</a> от ISTA-DASLab: три бенчмарка против BF16, wiki-PPL 7,07 против 7,05.</p>
+      </div>
+      <div>
+        <img src="../assets/quant-quality-27b.png" alt="Качество квантов Qwen3.8-27B против размера, Q8_0 = 100 %" style="display:block;width:100%;border-radius:6px">
+        <p class="muted" style="font-size:12px;line-height:1.35;margin-top:7px">Иллюстрация из поста u/Sufficient_Monk6380 (r/LocalLLM): качество квантов Qwen3.8-27B (PPL, Q8_0 = 100 %) vs размер; железо — RTX 5060 Ti 16 GB. Ближайший по размеру UD-Q3_K_XL (12,5 ГБ) — 97,8 %.</p>
+      </div>
+    </div>
+  </div>
+  <div class="num">16</div><div class="vert">HighLoad++ <b>2026</b></div>
+</section>
+
+<!-- 17 · наружу -->
 <section class="slide">
   <div class="kicker">Периметр</div>
   <h1>Что уходит наружу</h1>
@@ -376,10 +469,10 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
     </div>
     <p class="muted" style="font-size:16px;margin-top:26px">Стенд сам забирает манифесты и образы. Данные уходят наружу только двумя адресами — и только через шлюз. Аудио, бумага, документы, картинки — не покидают стенд.</p>
   </div>
-  <div class="num">15</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">17</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 16 · wifi и hosts -->
+<!-- 18 · wifi и hosts -->
 <section class="slide">
   <div class="kicker">Подключение</div>
   <h1>Wi-Fi и hosts</h1>
@@ -415,10 +508,10 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
       </div>
     </div>
   </div>
-  <div class="num">16</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">18</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 17 · кейс 02 -->
+<!-- 19 · кейс 02 -->
 <section class="slide">
   <div class="kicker">Кейс 02 · периметр</div>
   <h1>Наружу — только под защитой</h1>
@@ -443,10 +536,10 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
       </div>
     </div>
   </div>
-  <div class="num">17</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">19</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 18 · кейс 03 -->
+<!-- 20 · кейс 03 -->
 <section class="slide">
   <div class="kicker">Кейс 03 · медиа</div>
   <h1>Аудио не покидает стенд</h1>
@@ -468,10 +561,10 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
       </div>
     </div>
   </div>
-  <div class="num">18</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">20</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 19 · кейсы 04 и 05 -->
+<!-- 21 · кейсы 04 и 05 -->
 <section class="slide">
   <div class="kicker">Кейсы 04 и 05 · без демо</div>
   <h1>Бумага и поиск — цифрами</h1>
@@ -497,10 +590,10 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
       </div>
     </div>
   </div>
-  <div class="num">19</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">21</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 20 · кейс 06 -->
+<!-- 22 · кейс 06 -->
 <section class="slide">
   <div class="kicker">Кейс 06 · агенты</div>
   <h1>Агент — это цикл, а не чат</h1>
@@ -521,10 +614,10 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
       </div>
     </div>
   </div>
-  <div class="num">20</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">22</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 21 · кейс 07 -->
+<!-- 23 · кейс 07 -->
 <section class="slide">
   <div class="kicker">Кейс 07 · генерация</div>
   <h1>Картинка без облака</h1>
@@ -546,10 +639,10 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
       </div>
     </div>
   </div>
-  <div class="num">21</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">23</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 22 · кейс 08 -->
+<!-- 24 · кейс 08 -->
 <section class="slide">
   <div class="kicker">Кейс 08 · бонусный · голос</div>
   <h1>Голос — это биометрия</h1>
@@ -569,10 +662,10 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
       </div>
     </div>
   </div>
-  <div class="num">22</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">24</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 23 · задание 1 -->
+<!-- 25 · задание 1 -->
 <section class="slide">
   <div class="kicker">Задание 1 · руками · 7 минут</div>
   <h1>Поймайте DLP и страж</h1>
@@ -598,10 +691,10 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
       </div>
     </div>
   </div>
-  <div class="num">23</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">25</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 24 · задание 2 -->
+<!-- 26 · задание 2 -->
 <section class="slide">
   <div class="kicker">Задание 2 · финал · 9 минут</div>
   <h1>Теперь то же делает агент</h1>
@@ -627,10 +720,10 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
       </div>
     </div>
   </div>
-  <div class="num">24</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">26</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 25 · стенд и роли -->
+<!-- 27 · стенд и роли -->
 <section class="slide">
   <div class="kicker">После доклада</div>
   <h1>Стенд и ссылки</h1>
@@ -661,10 +754,10 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
         </div>
     </div>
   </div>
-  <div class="num">25</div><div class="vert">HighLoad++ <b>2026</b></div>
+  <div class="num">27</div><div class="vert">HighLoad++ <b>2026</b></div>
 </section>
 
-<!-- 26 · финал -->
+<!-- 28 · финал -->
 <section class="slide slide--final">
   <div style="position:absolute;left:2.61%;top:18%;width:56%">
     <div class="kicker" style="position:static;margin-bottom:14px">Вопросы</div>
@@ -686,7 +779,7 @@ decode 81 / 65 / 42 tok/s   # 4K / 32K / 128K</div>
     <img class="qr" src="qr.svg" alt="QR: репозиторий стенда">
     <p class="muted" style="font-size:13px;margin-top:12px;text-align:center;width:150px">github.com/<br>msklv/demo-ai-lab</p>
   </div>
-  <div class="num" style="left:auto;right:4%;top:6%">26</div>
+  <div class="num" style="left:auto;right:4%;top:6%">28</div>
 </section>
 
 </div>
