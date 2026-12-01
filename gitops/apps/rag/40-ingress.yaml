@@ -1,25 +1,10 @@
 # R9 — публикация https://rag.demo-ai-lab.ru (спека §1, §9, решение владельца 01.12: наружу, без LAN-гейта).
-# TLS — копия wildcard `demo-wildcard-tls` (`*.demo-ai-lab.ru`, LE, до 17.01.2027) в ns rag.
-# Почему не сразу свой серт: HTTP-01 идёт по редиректу http→https, а шлюз для нового хоста не
-# отдаёт TLS, пока у него нет секрета — курица и яйцо. Wildcard закрывает bootstrap; Certificate
-# `rag-demo` остаётся для персонального серта, после его Ready `secretName` переключается на `rag-demo-tls`.
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata:
-  name: rag-demo
-  namespace: rag
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
-spec:
-  secretName: rag-demo-tls
-  dnsNames:
-    - rag.demo-ai-lab.ru
-  issuerRef:
-    name: letsencrypt-http01
-    kind: ClusterIssuer
-  privateKey:
-    rotationPolicy: Always
----
+# TLS — копия wildcard `demo-wildcard-tls` (`*.demo-ai-lab.ru`, LE YR1, до 17.01.2027) в ns rag
+# (`rag-wildcard-tls`) — тот же приём, что `llm-svc-wildcard-tls`.
+# Свой серт от `letsencrypt-http01` для нового хоста выпустить не удалось: LE идёт по редиректу
+# http→https, а шлюз до появления секрета не отдаёт TLS на этот SNI — заказ дважды падал `invalid`
+# (проверено 01.12). Пока хост живёт на wildcard; персональные серты для новых хостов — открытый
+# вопрос Q-R4 в спеке, после его решения здесь появится свой Certificate.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
