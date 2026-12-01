@@ -38,16 +38,8 @@ spec:
         runAsGroup: 1000
         fsGroup: 1000
         runAsNonRoot: true
-      # ES нужен writable /tmp: entrypoint рендерит конфиг через here-doc (upstream — tmpfs).
-      initContainers:
-        - name: chown-data
-          image: elasticsearch:8.11.3@sha256:0e47a784b266b7f30d8071a25f774b10a38f3bb9bb41e23a2767ba464aafcb21
-          command: ["sh", "-c", "chown -R 1000:1000 /usr/share/elasticsearch/data"]
-          securityContext:
-            runAsUser: 0
-          volumeMounts:
-            - name: data
-              mountPath: /usr/share/elasticsearch/data
+      # Elasticsearch запускается непривилегированным пользователем 1000; том Longhorn получает
+      # владельца через fsGroup (отдельный chown-init не нужен и ломал pod-level runAsNonRoot).
       containers:
         - name: es01
           image: elasticsearch:8.11.3@sha256:0e47a784b266b7f30d8071a25f774b10a38f3bb9bb41e23a2767ba464aafcb21
