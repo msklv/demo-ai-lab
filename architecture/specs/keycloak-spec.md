@@ -399,7 +399,7 @@ spec:
 | `rag` | confidential | standard flow | уточнить по доке/логу RAGFlow | шаг 2 |
 | `spk` | confidential | standard flow | уточнить по доке/логу Speakr | шаг 2 |
 | `dsh` | `dsh` | public, PKCE (вход через шлюз) | у dsh нативного OIDC нет: SSO ставит Higress (ADR-0012) | шаг 4 |
-| `hm` | **public** + PKCE S256 | standard flow | redirect `https://hm.demo-ai-lab.ru/auth/callback` (`hermes-spec` §5) | шаг 4 |
+| `hm` | **public** + PKCE S256 (в клиенте включён принудительный `pkce.code.challenge.method: S256`) | standard flow | redirect `https://hm.demo-ai-lab.ru/auth/callback` (`hermes-spec` §5); запрос без `code_challenge` → `invalid_request` | шаг 4 |
 | `mcp` | **public** (требование реестра) | standard flow + direct access grants | — | админ/права публикации в MCP Registry (`MCP_REGISTRY_OIDC_*`): реестр принимает **ID-token** с `aud=mcp`, client-credentials не годятся. Сид пока создаёт confidential+service account — подлежит правке (M-O1 в `architecture/specs/mcp-registry-spec.md`), шаг 2 (ADR-0005) |
 
 Все clientId — **короткие имена хостов** (`architecture/endpoints.md`): сервис опознаётся одинаково в

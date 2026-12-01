@@ -3,7 +3,7 @@
 #
 # Источники (оба gitignored):
 #   llm.local.md  — `svc_api_key`: статический ключ llm-svc. (Bearer → consumer llm-svc-bearer)
-#   hm.local.md   — ключ GPUStack (basic auth панели снят: вход только через SSO Keycloak)
+#   hm.local.md   — ключ GPUStack, MCP-ключ Kuvasz (basic auth панели снят: вход только через SSO)
 #
 #   ./scripts/her_secrets.sh --init   # один раз: дописать в hm.local.md недостающие значения
 #   ./scripts/her_secrets.sh          # создать/обновить Secret и вывести только имена ключей
@@ -41,6 +41,7 @@ sc_need_file "$LLM"
 llm_key=$(sc_val_eq svc_api_key "$LLM")
 gpustack_key=$(sc_val gpustack_key "$SRC")
 github_pat=$(sc_val github_pat "$SRC")
+kuvasz_key=$(sc_val kuvasz_mcp_key "$SRC")
 
 sc_need "svc_api_key(llm.local.md)" "$llm_key" 'пустое значение: %s (./scripts/her_secrets.sh --init)'
 
@@ -53,6 +54,11 @@ args=(
 case "$gpustack_key" in
   ""|TBD) echo "HER_GPUSTACK_KEY пропущен: gpustack_key ещё TBD (H3)" >&2 ;;
   *)      args+=("HER_GPUSTACK_KEY=$gpustack_key") ;;
+esac
+# MCP-ключ Kuvasz — заготовка MCP в `config.yaml` (`mcp_servers.kuvasz`, `enabled: false` до показа).
+case "$kuvasz_key" in
+  ""|TBD) echo "KUVASZ_MCP_TOKEN пропущен: kuvasz_mcp_key ещё не заведён" >&2 ;;
+  *)      args+=("KUVASZ_MCP_TOKEN=$kuvasz_key") ;;
 esac
 # GitHub PAT (fine-grained, read-only) — нужен только GitHub MCP (§7.1): уходит заголовком
 # Authorization per-request, под `github-mcp` секретов не получает. Нет ключа — Secret без него.

@@ -58,7 +58,7 @@
 | TLS | `Certificate hm` в ns `her`, ClusterIssuer **`letsencrypt-http01`** (HTTP-01), срок 90 дней с автопродлением | DNS-01 невозможен (зона на reg.ru), поэтому валидация идёт HTTP-01: LE → публичный `:80` (haproxy на VM, 301 на https) → `:443` → SSH-hop'ы → Higress → солвер. Выпущено 2026-11-06, CN `hm.demo-ai-lab.ru`, до 04.02.2027 (§13 п.7, п.12) |
 | Ingress | один, класс `higress`, host `hm.demo-ai-lab.ru`, `/` → `service/hermes:9119`, TLS | панель и API — с одного порта; WebSocket `/api/ws` идёт тем же маршрутом |
 | Публичность | **снаружи за SSO** (решение владельца 2026-11-30) — LAN-гейт на `hm.` не навешивается | панель даёт права владельца машины, единственный барьер — SSO Keycloak + роль `her-user`; `lan-only-ui` остаётся только для служебных UI (`argo`/`hgc`/`mon`) |
-| Авторизация | OIDC Keycloak realm `dev`, клиент **`hm` — публичный, PKCE S256**, redirect `https://hm.demo-ai-lab.ru/auth/callback` | §0: confidential-клиент панелью не поддерживается. **Правка плана:** в `architecture/endpoints.md` клиент `hm` записан как `confidential` — при заведении он создаётся **публичным**; таблицу правим после H6 |
+| Авторизация | OIDC Keycloak realm `dev`, клиент **`hm` — публичный, PKCE S256 (принудительный)**, redirect `https://hm.demo-ai-lab.ru/auth/callback` | §0: confidential-клиент панелью не поддерживается, значит единственная защита кода — PKCE. В клиенте выставлен `pkce.code.challenge.method: S256` (сид `keycloak_seed.py`), запрос без `code_challenge` Keycloak отклоняет: `invalid_request: Missing parameter: code_challenge_method` (замер 2026-12-01). Панель шлёт S256 сама; вход `user-test` проверен скриптовым циклом |
 | Ограничение доступа людей | realm-роль `her-user` + copy browser-flow с `Condition - user role` на клиенте `hm` | Hermes ролей не проверяет (§0), значит «пускать только своих» можно только в Keycloak. Без этого любой `user-test`/`admin-test` = владелец агента |
 | Break-glass | **нет** второго провайдера входа (basic auth не заводим); аварийный доступ — `kubectl exec` + `hermes` CLI внутри пода | лишний пароль на публичном хосте — поверхность атаки; CLI в поде закрывает ту же задачу без второй учётки |
 | Браузер | **Chromium официального образа, в том же контейнере** — решение владельца 2026-11-06; вынос по CDP (sidecar / отдельный под) **отложен**, условия пересмотра — §8.1 | профиль на сессию, ни одного лишнего сетевого эндпоинта, guard приватных адресов не включается; изоляция памяти — вопрос замера, не архитектуры |
@@ -277,10 +277,10 @@ mcp_servers:
     tools: { include: ["*"] }                # сузить в H4 по факту tools/list (имена не выдумывать)
   yandex-search:
     url: https://ysrch.demo-ai-lab.ru/mcp
-  kuvasz:
-    url: https://mon.demo-ai-lab.ru/mcp
-    headers: { "X-API-Key": "${KUVASZ_MCP_TOKEN}" }   # MCP-ключ Kuvasz из Secret (имя переменной — как в her-secrets)
-    enabled: false                           # включается после деплоя Kuvasz (ADR-0009)
+  kuvasz:                                   # заготовка: адрес и ключ есть, сервер выключен (§7)
+    url: http://kuvasz.monitoring.svc.cluster.local:8080/mcp   # внешний mon./mcp закрыт mcp-cluster-only
+    headers: { "X-API-Key": "${KUVASZ_MCP_TOKEN}" }
+    enabled: false
   github:                                    # self-host в кластере, ClusterIP (§7.1, решение 2026-11-14)
     url: http://github-mcp.mcp-github.svc:8101/mcp
     headers: { "Authorization": "Bearer ${HER_GITHUB_PAT}" }   # PAT из her-secrets, на каждый запрос
@@ -335,7 +335,7 @@ curl -s https://auth.demo-ai-lab.ru/realms/dev/.well-known/openid-configuration 
 |---|---|---|---|---|
 | Docling | `https://doc.demo-ai-lab.ru/mcp` | conversion (PDF/URL → документ), generation/manipulation | нет (`doc-spec` §1) | **включаем**; на сцене — разбор PDF в markdown |
 | Yandex Search | `https://ysrch.demo-ai-lab.ru/mcp` | `web_search`, `gen_search`, `image_search`, `web_search_async`, `get_operation` | нет; ключ Search API внутри сервиса | **включаем**: поиск внутри контура, без выдачи агенту ключа Search API (прямой egress в интернет при этом не запрещён — см. §7.2) |
-| Kuvasz | `https://mon.demo-ai-lab.ru/mcp` | HTTP/TCP/ICMP/DNS-мониторы, инциденты, статус-страницы | `X-API-Key` (MCP-ключ) | **заготовка**, `enabled: false` до деплоя Kuvasz (ADR-0009); хост — только LAN |
+| Kuvasz | `http://kuvasz.monitoring.svc.cluster.local:8080/mcp` (in-cluster) | HTTP/TCP/ICMP/DNS-мониторы, инциденты, статус-страницы | `X-API-Key` = `KUVASZ_MCP_TOKEN` из `her-secrets` | **заготовка внедрена 2026-12-01**: адрес и ключ в конфиге, `enabled: false` — включение это одна настройка. Внешний `mon./mcp` закрыт плагином `mcp-cluster-only`, поэтому адрес внутренний; проба `tools/list` из пода → `200` |
 | MCP Registry | `https://mcp.demo-ai-lab.ru` | — | — | **не MCP-сервер**: это каталог (`/v0`). Агенту полезен как источник ссылок, не как инструмент |
 | GitHub | `http://github-mcp.mcp-github.svc:8101/mcp` — **self-host** в ns `mcp-github`, ClusterIP, без Ingress (§7.1) | 23 read-only инструмента (замер `tools/list` 14.11): `list_issues`/`issue_read`, `list_pull_requests`/`pull_request_read`, `search_code`/`search_repositories`/`search_issues`, `get_file_contents`, `list_commits`/`list_branches`, `get_latest_release`… | `Authorization: Bearer ${HER_GITHUB_PAT}` на **каждый** запрос (PAT в `her-secrets`, детали — §7.1) | **включаем** (решение владельца 2026-11-14): демо — чтение кода/issues/PR своих репозиториев. Egress `api.github.com` замерен 14.11 → 200; предусловие — строка в allowlist ISP (вне стенда) |
 | Atlassian MCP, HuggingFace | внешние облака | — | токены | **нет**: корпоративные `bitbucket.gnivc.ru`/Jira вне зоны стенда, HF-инструменты агенту не нужны (веса качаются на узлы, не агентом) |
@@ -801,6 +801,7 @@ PAT не встречается в логах подов `hermes`/`github-mcp`; 
 | 17 | Basic auth снят (2026-11-30) | из Secret `her-secrets` убраны `HERMES_DASHBOARD_BASIC_AUTH_*`, `scripts/her_secrets.sh` их больше не пишет. `/api/status` → `auth_providers: ["self-hosted"]`, `/login` — только SSO, редирект на Keycloak уже с `code_challenge`, S256. Вход проверен скриптовым циклом `user-test` (callback → панель 200) | единственный вход — Keycloak; break-glass — `kubectl exec` + CLI в поде (§1). «переходный basic-auth» из §13 п.6 закрыт |
 | 16 | Выбор модели в панели (2026-11-30) | было 52 провайдера в пикере, у `llm-svc` — две модели (вторая запрещена на стенде); стало **2 провайдера × 1 модель**: `llm-svc` → `deepseek-flash`, `gpustack` → `Qwen3.8-27B-UD` | §4.4 (контракт конфигурации), `gitops/apps/llm/64-model-catalog.yaml` (статический каталог `/v1/models`) |
 | 18 | Бэкап снят с требований (2026-12-01) | решение владельца: на демо-стенде бэкапы не делаются — ни снапшоты томов, ни `hermes backup`; в H9 остались монитор и регистрация | §8 (строка «Бэкап» → «нет»), §10 — вместо «Бэкап»/«Восстановление» строка «Потеря тома», R-H3; H9 переименована |
+| 19 | MCP Kuvasz — заготовка (2026-12-01) | `KUVASZ_MCP_TOKEN` в `her-secrets` (ключ `kuvasz_mcp_key` из `hm.local.md`, пишет `scripts/her_secrets.sh`), в `config.yaml` — `mcp_servers.kuvasz` с in-cluster адресом и `enabled: false`; `hermes mcp list` показывает `kuvasz … disabled` | адрес внутренний (`kuvasz.monitoring.svc:8080/mcp`), потому что внешний `mon./mcp` режет `mcp-cluster-only`; проба `tools/list` из пода — `200`. Включение — `enabled: true` + рестарт |
 
 Открыто у владельца: браузерный вход в панель и Desktop-H8; H9 — запись `hm` в `architecture/ARCHITECTURE.md` §7.
 
