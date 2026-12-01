@@ -1,0 +1,45 @@
+# R9 — публикация https://rag.demo-ai-lab.ru (спека §1, §9).
+# TLS — свой Certificate от ClusterIssuer `letsencrypt-http01` (как `hm.`): DNS-01 на стенде
+# не работает. До приёмки входа (SSO нет — спека §6) хост закрыт LAN-гейтом `lan-only-ui`:
+# правила добавлены в `gitops/infra-apps/infra/lan-only-ui.yaml`, снаружи — 403.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: rag-demo
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  secretName: rag-demo-tls
+  dnsNames:
+    - rag.demo-ai-lab.ru
+  issuerRef:
+    name: letsencrypt-http01
+    kind: ClusterIssuer
+  privateKey:
+    rotationPolicy: Always
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rag
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  ingressClassName: higress
+  tls:
+    - hosts:
+        - rag.demo-ai-lab.ru
+      secretName: rag-demo-tls
+  rules:
+    - host: rag.demo-ai-lab.ru
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ragflow
+                port:
+                  number: 80

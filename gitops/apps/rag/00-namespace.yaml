@@ -1,0 +1,11 @@
+# R1 — RAGFlow: база знаний стенда (спека architecture/specs/rag-spec.md).
+# ns уже существовал с 2026-11-02 (в нём были два Deployment bge-* вне git, удалены 2026-12-01),
+# поэтому Application `rag` ставится штатным ApplicationSet с prune.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rag
+  labels:
+    app.kubernetes.io/part-of: demo-ai-lab
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"

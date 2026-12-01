@@ -1,0 +1,112 @@
+# R2 — MySQL 8.0.40: метаданные RAGFlow (`MYSQL_HOST=mysql`, DB `rag_flow`).
+# Параметры сервера — docker-compose-base.yml v1.0.0 как есть (max_connections 1000, utf8mb4,
+# buffer pool 1G). `--init-file` создаёт пустую БД; схему накатывает `bin/ragflow_server --migrate`
+# в entrypoint пода ragflow.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  serviceName: mysql
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mysql
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mysql
+        app.kubernetes.io/part-of: demo-ai-lab
+    spec:
+      priorityClassName: demo-stand-critical
+      containers:
+        - name: mysql
+          image: mysql:8.0.40@sha256:ed04aca46b6fe0bdc192becc17d358b46eeb82762b81ee65b80feff3d0873e9d
+          args:
+            - --max_connections=1000
+            - --character-set-server=utf8mb4
+            - --collation-server=utf8mb4_unicode_ci
+            - --default-authentication-plugin=mysql_native_password
+            - --tls_version=TLSv1.2,TLSv1.3
+            - --init-file=/data/application/init.sql
+            - --binlog_expire_logs_seconds=604800
+            - --innodb-buffer-pool-size=1G
+            - --innodb-io-capacity=2000
+            - --innodb-io-capacity-max=4000
+            - --innodb-redo-log-capacity=1G
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rag-db
+                  key: MYSQL_ROOT_PASSWORD
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: rag-db
+                  key: MYSQL_USER
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rag-db
+                  key: MYSQL_PASSWORD
+          ports:
+            - name: mysql
+              containerPort: 3306
+          readinessProbe: # пароль не печатается в spec: берётся из env контейнера
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" >/dev/null 2>&1"]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            tcpSocket:
+              port: mysql
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+            - name: init
+              mountPath: /data/application/init.sql
+              subPath: init.sql
+      volumes:
+        - name: init
+          configMap:
+            name: rag-mysql-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: longhorn
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: mysql
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: mysql

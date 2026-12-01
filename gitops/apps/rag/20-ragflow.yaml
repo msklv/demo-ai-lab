@@ -1,0 +1,180 @@
+# R4 — RAGFlow v1.0.0 (Go): `entrypoint.sh` поднимает в ОДНОМ поде api (+nginx, 80),
+# ingestor и syncer; `--enable-adminserver --init-superuser` bootstraps `admin` (спека §1).
+# Один под на все процессы — цена: рестарт останавливает и UI, и индексацию (R-R2, демо-скоуп).
+# Readiness = `/api/v1/system/healthz` (проверяет MySQL, Kvrocks, движок, объекты, NATS) —
+# под не станет Ready, пока данные не готовы. Liveness = TCP 9380: healthz там отдаёт 500 при
+# недоступной инфраструктуре, и liveness по нему давал бы рестарт-петлю вместо ожидания.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ragflow
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ragflow
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ragflow
+        app.kubernetes.io/part-of: demo-ai-lab
+    spec:
+      priorityClassName: demo-stand-critical
+      containers:
+        - name: ragflow
+          image: infiniflow/ragflow:v1.0.0@sha256:206e3cdf760d7482cc881964b500ddda1541550877117ef4d737221ddddb6eea
+          args: ["--enable-adminserver", "--init-superuser"]
+          env:
+            # --- идентичность и режим (спека §0/§1) ---
+            - name: TZ
+              value: Europe/Moscow
+            - name: DOC_ENGINE
+              value: elasticsearch
+            - name: DB_TYPE
+              value: mysql
+            - name: USE_DOCLING
+              value: "false"
+            - name: DOTNET_SYSTEM_GLOBALIZATION_INVARIANT
+              value: "1"
+            - name: THREAD_POOL_MAX_WORKERS
+              value: "128"
+            # Самостоятельная регистрация закрыта: учётки заводит admin (R7, спека §6).
+            - name: REGISTER_ENABLED
+              value: "0"
+            - name: ENABLE_REGISTER
+              value: "0"
+            # --- батчи и воркеры (спека §4): та же нагрузка на 780M, что у OWU ---
+            - name: EMBEDDING_BATCH_SIZE
+              value: "8"
+            - name: DOC_BULK_SIZE
+              value: "4"
+            - name: RAGFLOW_INGESTOR_CONCURRENT_WORKERS
+              value: "1"
+            - name: MAX_TASKS_PER_WORKER
+              value: "0"
+            # --- данные: координаты в кластере ---
+            - name: MYSQL_HOST
+              value: mysql
+            - name: MYSQL_PORT
+              value: "3306"
+            - name: MYSQL_DBNAME
+              value: rag_flow
+            - name: MYSQL_MAX_PACKET
+              value: "1073741824"
+            - name: ES_HOST
+              value: es01
+            - name: ES_USER
+              value: elastic
+            - name: MINIO_HOST
+              value: minio
+            - name: KVROCKS_HOST
+              value: kvrocks
+            - name: KVROCKS_PORT
+              value: "6379"
+            - name: NATS_HOST
+              value: nats
+            - name: NATS_PORT
+              value: "4222"
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: rag-db
+                  key: MYSQL_USER
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rag-db
+                  key: MYSQL_PASSWORD
+            - name: MINIO_USER
+              valueFrom:
+                secretKeyRef:
+                  name: rag-objects
+                  key: MINIO_USER
+            - name: MINIO_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rag-objects
+                  key: MINIO_PASSWORD
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rag-cache
+                  key: REDIS_PASSWORD
+            - name: ADMIN_DEFAULT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rag-app
+                  key: ADMIN_DEFAULT_PASSWORD
+          ports:
+            - name: web
+              containerPort: 80
+            - name: api
+              containerPort: 9380
+            - name: admin
+              containerPort: 9381
+          readinessProbe:
+            httpGet:
+              path: /api/v1/system/healthz
+              port: api
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            tcpSocket:
+              port: api
+            initialDelaySeconds: 180
+            periodSeconds: 30
+            failureThreshold: 10
+          resources:
+            requests:
+              cpu: 500m
+              memory: 3Gi
+            limits:
+              cpu: "2"
+              memory: 6Gi
+          volumeMounts:
+            - name: logs
+              mountPath: /ragflow/logs
+      volumes:
+        - name: logs
+          emptyDir:
+            sizeLimit: 1Gi
+      # Размещение — только k8s-05 (спека §1): 30,5 GiB allocatable, без инференса и шлюза.
+      # На 01 после карв-аута 8G ОС видит 23,26 GiB, а модели 780M держат ≈10,3 GiB (ADR-0007):
+      # при выносе 05 стек должен встать в Pending, а не разъехаться по 01/03.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [k8s-05]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ragflow
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ragflow
+  ports:
+    - name: web
+      port: 80
+      targetPort: web
+    - name: api
+      port: 9380
+      targetPort: api
+    - name: admin
+      port: 9381
+      targetPort: admin

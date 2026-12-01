@@ -1,0 +1,94 @@
+# R3 — Kvrocks 2.16.0: кэш/очередь Go-сервисов RAGFlow (`KVROCKS_HOST=kvrocks`).
+# Valkey/Redis в Go-развёртывании RAGFlow не используется (спека §0). Конфиг рендерится из
+# REDIS_PASSWORD — см. ConfigMap `rag-kvrocks` (upstream docker/kvrocks-entrypoint.sh).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kvrocks
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  serviceName: kvrocks
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kvrocks
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kvrocks
+        app.kubernetes.io/part-of: demo-ai-lab
+    spec:
+      priorityClassName: demo-stand-critical
+      containers:
+        - name: kvrocks
+          image: apache/kvrocks:2.16.0@sha256:3fda9cf42b27ff7252333146139d5e9c157f98f288e3b09dcbf127c49c132526
+          # upstream: user "0:0" — entrypoint пишет конфиг и RocksDB в том при любом владельце.
+          securityContext:
+            runAsUser: 0
+          command: ["/bin/sh", "/etc/kvrocks/entrypoint.sh"]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rag-cache
+                  key: REDIS_PASSWORD
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli -a \"$REDIS_PASSWORD\" ping 2>/dev/null | grep -q PONG"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            tcpSocket:
+              port: redis
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/kvrocks
+            - name: entrypoint
+              mountPath: /etc/kvrocks/entrypoint.sh
+              subPath: entrypoint.sh
+      volumes:
+        - name: entrypoint
+          configMap:
+            name: rag-kvrocks
+            defaultMode: 0755
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: longhorn
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kvrocks
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: kvrocks
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis

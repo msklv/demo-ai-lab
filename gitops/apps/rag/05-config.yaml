@@ -1,0 +1,40 @@
+# R2/R3 — файлы, которые upstream-стек RAGFlow v1.0.0 монтирует с хоста.
+# Оба — из тега v1.0.0 (docker/init.sql, docker/kvrocks-entrypoint.sh), не переписаны.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rag-mysql-init
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+data: # docker/init.sql — БД метаданных, дальше схему накатывает `bin/ragflow_server --migrate`
+  init.sql: |
+    CREATE DATABASE IF NOT EXISTS rag_flow;
+    USE rag_flow;
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rag-kvrocks
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+data: # docker/kvrocks-entrypoint.sh: Kvrocks 2.16.0 не раскрывает ${ENV} в конфиге и не берёт
+  # `--requirepass` флагом, поэтому конфиг рендерится из REDIS_PASSWORD на старте.
+  entrypoint.sh: |
+    #!/bin/sh
+    set -eu
+
+    : "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}"
+
+    KVROCKS_DIR="${KVROCKS_DIR:-/var/lib/kvrocks}"
+    mkdir -p "$KVROCKS_DIR"
+
+    {
+      echo "bind 0.0.0.0"
+      echo "port 6379"
+      echo "dir $KVROCKS_DIR"
+      printf 'requirepass %s\n' "$REDIS_PASSWORD"
+    } > "$KVROCKS_DIR/kvrocks.conf"
+
+    exec kvrocks -c "$KVROCKS_DIR/kvrocks.conf" --dir "$KVROCKS_DIR"

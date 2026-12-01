@@ -1,0 +1,120 @@
+# R2 — Elasticsearch 8.11.3: движок документов RAGFlow (`DOC_ENGINE=elasticsearch`, дефолт upstream).
+# Один узел, security off — ns внутренний, наружу не публикуется (спека §1). Heap 1g = `-Xmx1g`
+# из спеки; `vm.max_map_count=262144` на k8s-05 уже выставлен (1 048 576, замер 2026-12-01) —
+# без него ES-под падает на bootstrap checks (R-R7).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: es01
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  serviceName: es01
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: es01
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: es01
+        app.kubernetes.io/part-of: demo-ai-lab
+    spec:
+      priorityClassName: demo-stand-critical
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        runAsNonRoot: true
+      # ES нужен writable /tmp: entrypoint рендерит конфиг через here-doc (upstream — tmpfs).
+      initContainers:
+        - name: chown-data
+          image: elasticsearch:8.11.3@sha256:0e47a784b266b7f30d8071a25f774b10a38f3bb9bb41e23a2767ba464aafcb21
+          command: ["sh", "-c", "chown -R 1000:1000 /usr/share/elasticsearch/data"]
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: data
+              mountPath: /usr/share/elasticsearch/data
+      containers:
+        - name: es01
+          image: elasticsearch:8.11.3@sha256:0e47a784b266b7f30d8071a25f774b10a38f3bb9bb41e23a2767ba464aafcb21
+          env:
+            - name: node.name
+              value: es01
+            - name: discovery.type
+              value: single-node
+            - name: xpack.security.enabled
+              value: "false"
+            - name: bootstrap.memory_lock
+              value: "false"
+            - name: ES_JAVA_OPTS
+              value: -Xms1g -Xmx1g
+            - name: cluster.routing.allocation.disk.watermark.low
+              value: 5gb
+            - name: cluster.routing.allocation.disk.watermark.high
+              value: 3gb
+            - name: cluster.routing.allocation.disk.watermark.flood_stage
+              value: 2gb
+          ports:
+            - name: http
+              containerPort: 9200
+            - name: transport
+              containerPort: 9300
+          readinessProbe:
+            httpGet:
+              path: /_cluster/health?wait_for_status=yellow&timeout=5s
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 6
+            failureThreshold: 30
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 120
+            periodSeconds: 30
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1536Mi
+            limits:
+              cpu: "2"
+              memory: 3Gi
+          volumeMounts:
+            - name: data
+              mountPath: /usr/share/elasticsearch/data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: longhorn
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: es01
+  namespace: rag
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: es01
+  ports:
+    - name: http
+      port: 9200
+      targetPort: http
