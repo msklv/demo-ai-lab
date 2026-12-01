@@ -296,6 +296,16 @@ python3 scripts/keycloak_demo_pool.py --base http://127.0.0.1:18080 \
 перезаписывает секцию «Пул демо-учёток» в `keycloak-users.local.md` (0600, вне git);
 пароли только в файл, в stdout — сводка, повторный прогон = ротация паролей.
 
+### rag_models_up.py — подъём bge-моделей по очереди
+
+Обе модели запинены на один iGPU (`k8s-01:rocm:0`), поэтому стартуют строго по одной — иначе
+`ready_replicas` не доходит до 1 ни у одной и `/v1/embeddings` отдаёт `404` (индексация встаёт):
+```bash
+python3 scripts/rag_models_up.py           # состояние, код 0 если обе ready
+python3 scripts/rag_models_up.py --up      # bge-m3 → bge-reranker-v2-m3, потом проба API
+```
+Ключ GPUStack — из `ragflow.local.md` (gitignored). Причина и разбор — `rag-spec` §14.
+
 ### Секреты и служебные
 
 Все `*_secrets.sh` — тонкие обёртки над `scripts/lib/secrets_common.sh` (контекст кластера, чтение
