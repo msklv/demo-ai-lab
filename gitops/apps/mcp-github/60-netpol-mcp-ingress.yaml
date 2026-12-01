@@ -1,0 +1,24 @@
+# GitHub MCP — ClusterIP-only, наружу не публикуется: MCP-порт 8101 открыт только агентам
+# (references/agent-network-policy.md §4). `fromEntities: host` — проба kubelet (tcpSocket на http).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mcp-ingress
+  namespace: mcp-github
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: github-mcp
+  ingress:
+    - fromEntities: ["host", "remote-node"]
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: her
+            app.kubernetes.io/name: hermes
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: dsh
+            app.kubernetes.io/name: dsh
+      toPorts:
+        - ports: [{port: "8101", protocol: TCP}]

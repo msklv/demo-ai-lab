@@ -53,7 +53,7 @@ SECTION_TITLES = {
     "api": "Доступ к API", "nodes": "Ноды", "pods": "Поды", "etcd": "etcd",
     "cp": "Control plane", "vip": "VIP", "argo": "GitOps", "longhorn": "Хранилище",
     "higress": "Ingress", "ssh": "Железо по SSH", "disk": "Диски", "ext": "Origin (LAN)",
-    "warn": "Диагностика",
+    "netpol": "Периметр агентов", "warn": "Диагностика",
 }
 
 # Константы стенда (публичные, см. network/map.md / ARCHITECTURE.md).
@@ -926,6 +926,56 @@ def check_public_tech_paths(k: Kube, rep: Report, timeout: int = 10) -> None:
     )
 
 
+def check_agent_perimeter(k: Kube, rep: Report, timeout: int = 10) -> None:
+    """Сетевой периметр агентов (`her`, `dsh`): объекты политики + одна закрытая цель.
+
+    Политика, которую не проверяет скрипт, расходится молча: объекты можно удалить «на минутку»
+    при отладке и забыть. Поэтому смотрим набор объектов (references/agent-network-policy.md §3)
+    и живость периметра — попытку агента достучаться до чужой БД (обязана упасть).
+    """
+    expected = {
+        "her": ["agent-default-deny", "agent-egress-l4", "agent-egress-l7", "agent-ingress",
+                "acme-solver-allow"],
+        "dsh": ["agent-default-deny", "agent-egress-l4", "agent-egress-l7", "dsh-ingress",
+                "dsh-auth-ingress", "dsh-auth-egress", "acme-solver-allow"],
+    }
+    for ns, names in expected.items():
+        have: set[str] = set()
+        for kind in ("networkpolicy", "ciliumnetworkpolicy"):
+            obj, _ = k.json("get", kind, "-n", ns)
+            for item in (obj or {}).get("items", []):
+                have.add(item["metadata"]["name"])
+        missing = [n for n in names if n not in have]
+        if not missing:
+            rep.add("netpol", f"{ns}: политика агента", OK, f"{len(names)} объектов")
+            continue
+        if len(missing) == len(names):
+            rep.add("netpol", f"{ns}: политика агента", WARN,
+                    "не внедрён — периметр держится только на ключах и LAN-гейте")
+            continue
+        rep.add("netpol", f"{ns}: политика агента", FAIL, f"частично: нет {', '.join(missing)}")
+
+    # Периметр живой: из пода агента чужая БД обязана быть недоступна (drop → rc≠0).
+    py = ("import socket,sys;s=socket.socket();s.settimeout(3);"
+          "sys.exit(s.connect_ex((sys.argv[1],int(sys.argv[2]))))")
+    probes = [
+        ("her", ["exec", "-n", "her", "deploy/hermes", "--", "python3", "-c", py,
+                 "postgres.keycloak.svc.cluster.local", "5432"], lambda rc, out: rc != 0),
+        ("dsh", ["exec", "-n", "dsh", "deploy/dsh", "-c", "dsh", "--", "sh", "-c",
+                 "curl -sS -m3 -o /dev/null http://postgres.keycloak.svc:5432/; echo rc=$?"],
+         lambda rc, out: "rc=0" not in out or rc != 0),
+    ]
+    for ns, cmd, ok_when in probes:
+        rc, out = k.raw(*cmd, timeout=timeout + 5)
+        if rc == 124 or "not found" in out:
+            rep.add("netpol", f"{ns}: проба чужой БД", SKIP, "exec недоступен")
+            continue
+        closed = ok_when(rc, out)
+        rep.add("netpol", f"{ns}: проба чужой БД", OK if closed else FAIL,
+                "postgres.keycloak:5432 недоступен" if closed
+                else "postgres.keycloak:5432 ОТКРЫТ — периметра нет")
+
+
 def check_ssh(nodes: list[dict], ssh_targets: dict[str, str], rep: Report) -> list[dict]:
     if not ssh_targets:
         rep.add(
@@ -1177,6 +1227,8 @@ def main() -> int:
         check_lan_only_ui(kube, rep, min(10, args.timeout))
         check_keycloak_surface(kube, rep, min(10, args.timeout))
         check_public_tech_paths(kube, rep, min(10, args.timeout))
+        rep.phase("периметр агентов")
+        check_agent_perimeter(kube, rep, min(10, args.timeout))
     if not args.no_ssh:
         if ssh_targets:
             rep.phase(f"живой замер нод по SSH ({len(ssh_targets)} шт)")

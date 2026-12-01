@@ -30,10 +30,23 @@ Argo/Longhorn/Higress (гейт служебных UI: `argo`/`hgc`/`lng` из L
 проверка allow-списка — `10.0.0.0/8` там означал бы, что гейт пропускает не-LAN;
 публичная поверхность Keycloak: нет catch-all, админ-пути `404`; снятые технические пути `hm.` —
 `/api/status`, `/api/health` → `404`) → железо по SSH →
-диски (NVMe medium errors по журналу ядра) → origin в LAN (`.230` + сертификат). Внешний путь (DNS reg.ru → haproxy
+диски (NVMe medium errors по журналу ядра) → origin в LAN (`.230` + сертификат) → периметр агентов
+(объекты NetworkPolicy `her`/`dsh` + проба чужой БД из пода). Внешний путь (DNS reg.ru → haproxy
 на внешней VM → hop → origin) — в `env_health.py`.
 
 SSH-цели: `--ssh` → env `K8S_HEALTH_SSH="u@h,u@h"` → `ansible/hosts.cluster.yml` (+env `K8S0X_USER`) → `inventory.local.md`.
+
+### netpol_check.py — периметр агентов
+
+```bash
+python3 scripts/netpol_check.py               # объекты, каталог = правило, пробы (exec — медленно)
+python3 scripts/netpol_check.py --no-probes   # без exec: объекты и сверка с конфигами агентов
+```
+
+Флаги: `--kubeconfig`, `--context`, `--timeout S`, `--no-probes`, `--brief`, `--json`, `--no-color`;
+коды 0/2/1. Проверяет (правило — `references/agent-network-policy.md`): набор объектов в `her`/`dsh`,
+«одна цель — один объект», инвариант каталога (`mcp_servers.*.url` покрыт правилом, лишних нет) и
+пробы «открыто/закрыто» из подов.
 
 ### env_health.py — обвязка
 

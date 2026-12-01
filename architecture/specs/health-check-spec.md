@@ -25,7 +25,7 @@
 
 | Артефакт | Слой | Что даёт | Чего не видит |
 |---|---|---|---|
-| `scripts/k8s_health.py` | 1 + часть 5 | API/VIP, ноды и pressure, health-gate подов, **свежие рестарты (окно 24 ч)**, etcd, control-plane/kube-vip, Argo/Longhorn/Higress, SSH-замер железа (в т.ч. пустой `base_runtime_spec`), origin в LAN (`.230`) и срок сертификата | образы в CRI, каталоги моделей, прерогативы фичи, DNS edge, расхождение доков с фактом |
+| `scripts/k8s_health.py` | 1 + часть 5 | API/VIP, ноды и pressure, health-gate подов, **свежие рестарты (окно 24 ч)**, etcd, control-plane/kube-vip, Argo/Longhorn/Higress, **периметр агентов (`her`/`dsh`: объекты NetworkPolicy + проба чужой БД)**, SSH-замер железа (в т.ч. пустой `base_runtime_spec`), origin в LAN (`.230`) и срок сертификата | образы в CRI, каталоги моделей, прерогативы фичи, DNS edge, расхождение доков с фактом |
 | `scripts/env_health.py` | 1 (обвязка) + часть 5 | внешняя VM (haproxy, hop-и, резервный туннельный вход), публичный путь + check-host, smoke `echo.*` | всё внутри кластера |
 | probes в `gitops/` (readiness/liveness/startup) | 1, косвенно | из них считается health-gate подов | не заменяют проверки слоёв 2–4 |
 | `references/health-runbook.md` | 1, вручную | разбор power-cycle, вебхуков, VIP и туннеля; команды для отдельных слоёв | — |
@@ -55,7 +55,8 @@
 
 ## Связанные документы
 
-- `scripts/k8s_health.py`, `scripts/env_health.py` — автоматика слоя 1 (флаги и коды — `scripts/README.md`).
+- `scripts/k8s_health.py`, `scripts/env_health.py` — автоматика слоя 1 (флаги и коды — `scripts/README.md`);
+  периметр агентов отдельно сверяет `scripts/netpol_check.py` (политика против каталога MCP).
 - `references/health-runbook.md` — ручной проход по кластеру, разбор внешнего пути, восстановление после power-cycle.
 - `architecture/ARCHITECTURE.md` — §7 статус, §5 RAM-бюджет размещения.
 - `architecture/specs/gpustack-spec.md` §G2 — прогрев образов и весов (слои 2–3 на инференс-узле).

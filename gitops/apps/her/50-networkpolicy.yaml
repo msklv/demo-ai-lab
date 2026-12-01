@@ -1,0 +1,207 @@
+# H7 — сетевой периметр агента `hermes` (hermes-spec §7.2, references/agent-network-policy.md §3.1–3.3).
+#
+# Инвариант: внутри кластера агент видит ровно каталог MCP + инференс + каталог моделей + шлюз; чужие БД,
+# apiserver и второй агент — закрыты. Наружу (в интернет) — без дополнительных ограничений (решение 28.11).
+#
+# Почему именно так (замеры 01.12 на этом стенде):
+#   * Cilium 1.20.3, kubeProxyReplacement=true → DNAT происходит до политики: правила пишем на ПОДЫ цели, а не
+#     на ClusterIP; шлюз виден как `higress-system/higress-gateway:443`, хотя имя резолвится в VIP .230;
+#   * L7 (путь) — только в CiliumNetworkPolicy: L4-правило на тот же порт обнулило бы путь
+#     («одна цель — один объект», политики складываются как ИЛИ);
+#   * пробы kubelet идут от узла и на 1.20.3 проходят даже через default-deny (`L3-Only ALLOWED`), поэтому
+#     `fromEntities: [host, remote-node]` — страховка на смену режима, а не обязательное условие.
+#
+# Волны Argo: allow — 0, default-deny — 2. Солвер ACME — 0: серт `hm` выпускается по HTTP-01 через Higress,
+# а солвер cert-manager создаётся В ЭТОМ ns; без правила его challenge молча перестанет проходить.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-egress-l4
+  namespace: her
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: hermes
+  policyTypes: [Egress]
+  egress:
+    # DNS — имена `*.svc.cluster.local` в конфиге агента.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    # Шлюз: api./llm-svc./auth./mcp./hm. — там DLP, страж и лимиты. TLS не инспектируется (осознанно).
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: higress-system
+      ports:
+        - {protocol: TCP, port: 443}
+    # Наружу — как хочет: весь интернет, кроме кластера и LAN. 10.0.0.0/8 накрывает pod-CIDR (cluster-pool),
+    # serviceSubnet 10.99.0.0/16 (в т.ч. ClusterIP apiserver) и backend p2p 10.20.20.0/26.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 192.168.10.0/24, 169.254.0.0/16]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-egress-l7
+  namespace: her
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: hermes
+  egress:
+    # MCP-каталог: только опубликованные серверы, только их MCP-порт и только путь `/mcp`.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: doc
+            app.kubernetes.io/name: docling
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+              - {method: GET, path: "/mcp"}
+              - {method: DELETE, path: "/mcp"}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: ysrch
+            app: yandex-search
+      toPorts:
+        - ports: [{port: "8766", protocol: TCP}]
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+              - {method: GET, path: "/mcp"}
+    # Запись `kuvasz` в конфиге агента есть (disabled): менеджер MCP к ней ходит — правило по каталогу.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app: kuvasz
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+              - {method: GET, path: "/mcp"}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-github
+            app.kubernetes.io/name: github-mcp
+      toPorts:
+        - ports: [{port: "8101", protocol: TCP}]
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: fc
+            app: firecrawl-mcp
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+              - {method: GET, path: "/mcp"}
+    # Каталог моделей панели (сид: `model_catalog.providers.*.url`). Порт — TARGET-порт пода: сервис
+    # `model-catalog` публикует 8080 → 80, а политика после DNAT видит уже 80 (замер 01.12: правило
+    # на 8080 не сработало). Без правила панель теряет список моделей.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: llm
+            app: model-catalog
+      toPorts:
+        - ports: [{port: "80", protocol: TCP}]
+          rules:
+            http:
+              - {method: GET, path: "/hermes-catalog.json"}
+    # Инференс — напрямую в GPUStack, чтобы `/v2/*` (админ-API моделей и ключей) был закрыт путём.
+    # Внешняя модель остаётся только через шлюз (DLP + страж).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: gpustack
+            app: gpustack-server
+      toPorts:
+        - ports: [{port: "30080", protocol: TCP}]
+          rules:
+            http:
+              - {method: GET, path: "/v1/.*"}
+              - {method: POST, path: "/v1/.*"}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-ingress
+  namespace: her
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: hermes
+  ingress:
+    # Пробы kubelet (`/api/status`) и узел.
+    - fromEntities: ["host", "remote-node"]
+    # Вход только от шлюза: `hm.` → Ingress → Service hermes:9119.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: higress-system
+      toPorts:
+        - ports: [{port: "9119", protocol: TCP}]
+---
+# cert-manager создаёт HTTP-01 солвер для `Certificate hm` в этом же ns: правило обязано быть раньше
+# default-deny (wave 0), иначе challenge от шлюза до солвера :8089 перестанет проходить — молча.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: acme-solver-allow
+  namespace: her
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: higress-system
+      ports:
+        - {protocol: TCP, port: 8089}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# Последний: всё, что не разрешено выше, — закрыто (wave 2 — после allow).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-default-deny
+  namespace: her
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]

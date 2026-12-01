@@ -26,6 +26,9 @@ spec:
         app.kubernetes.io/name: dsh
         app.kubernetes.io/part-of: demo-ai-lab
     spec:
+      # Токен SA агенту не нужен: apiserver закрыт сетевой политикой (50-networkpolicy.yaml), и без токена
+      # агент не сможет к нему обратиться, даже если политику снимут при отладке (записка §7 п.8).
+      automountServiceAccountToken: false
       # Образ стартует под пользователем node (1000); fsGroup — чтобы Longhorn-том был писабельным,
       # иначе первый старт падает на создании <DSH_HOME>/profiles.
       securityContext:

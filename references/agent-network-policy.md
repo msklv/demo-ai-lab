@@ -34,7 +34,7 @@ llm-маршруте остаются как были. Злоупотребле�
 | GitHub MCP | `mcp-github` / `app.kubernetes.io/name=github-mcp` | **8101** | `/mcp` | оба | код, issues |
 | Firecrawl MCP | `fc` / `app=firecrawl-mcp` | **8080** | `/mcp` | оба | crawl, скриншоты |
 | RAGFlow MCP *(план, R1–R8)* | `rag` / `app.kubernetes.io/name=ragflow` | 9380 | `/api/v1/mcp` | оба | знания |
-| Каталог моделей панели | `llm` / `app=model-catalog` | **8080** | `GET /hermes-catalog.json` | только `her` | список моделей |
+| Каталог моделей панели | `llm` / `app=model-catalog` | **80** (svc 8080→80) | `GET /hermes-catalog.json` | только `her` | список моделей |
 | Инференс | `gpustack` / `app=gpustack-server` | **30080** | `/v1/.*` | оба | локальные модели |
 | Шлюз | `higress-system` (любой под ns) | **443** | — (TLS) | оба | `api.`, `llm-svc.`, `auth.`, `mcp.` |
 | Интернет | `ipBlock 0.0.0.0/0` **кроме** кластера и LAN | любой | — | оба | `web_fetch`, git, внешние API |
@@ -57,9 +57,9 @@ serviceSubnet `10.99.0.0/16`. Инференс **напрямую** (не чер
 1. **allow-L4 (NP)** — DNS, шлюз, интернет: `0.0.0.0/0` с `except` на кластер, LAN и link-local, без
    `toFQDNs` и DNS-прокси.
 2. **allow-L7 (CNP)** — MCP, каталог моделей, инференс: нужен путь.
-3. **ingress (CNP)** — шлюз **и сущность `host`**: пробы kubelet приходят с неё, а не из пода (замер 01.12:
-   `10.0.0.59 (host) → hermes:9119`). Ingress обычной NetworkPolicy, как в первой редакции записки, оставил
-   бы поды `0/1`.
+3. **ingress (CNP)** — шлюз → порт агента, плюс `fromEntities: [host, remote-node]`. Замер 01.12 на
+   `demo-test`: пробы kubelet проходят и под обычной default-deny NP (`policy-verdict: L3-Only INGRESS
+   ALLOWED`), так что сущность `host` — страховка на смену режима, а не обязательное условие.
 4. **default-deny (NP)** — пустой `podSelector`, `Ingress`+`Egress`; рядом — `acme-solver-allow` (§3.3).
 
 L7-ограничение действует, только если цель **не** описана в L3/L4-политике: политики складываются как ИЛИ
@@ -98,7 +98,7 @@ spec:
     - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": mcp-github, "app.kubernetes.io/name": github-mcp}}], toPorts: [{ports: [{port: "8101", protocol: TCP}], rules: {http: [{method: POST, path: "/mcp"}]}}]}
     - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": fc, "app": firecrawl-mcp}}], toPorts: [{ports: [{port: "8080", protocol: TCP}], rules: {http: [{method: POST, path: "/mcp"}, {method: GET, path: "/mcp"}]}}]}
     # Каталог моделей панели (сид: model_catalog.providers.*.url) — без правила панель теряет список.
-    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": llm, "app": model-catalog}}], toPorts: [{ports: [{port: "8080", protocol: TCP}], rules: {http: [{method: GET, path: "/hermes-catalog.json"}]}}]}
+    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": llm, "app": model-catalog}}], toPorts: [{ports: [{port: "80", protocol: TCP}], rules: {http: [{method: GET, path: "/hermes-catalog.json"}]}}]}
     - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": gpustack, "app": gpustack-server}}], toPorts: [{ports: [{port: "30080", protocol: TCP}], rules: {http: [{method: GET, path: "/v1/.*"}, {method: POST, path: "/v1/.*"}]}}]}
 ---
 apiVersion: cilium.io/v2
@@ -237,11 +237,13 @@ http://docling.doc:8000/health` и `curl -m3 http://gpustack-server-cluster-ip.g
 
 1. **DNAT и VIP.** Правило пишем на поды цели, не на ClusterIP: балансировка в eBPF (Cilium 1.20.3,
    `kubeProxyReplacement=true`, kube-proxy не ставим — `k8s-install-spec` §3, F3), DNAT до политики; для
-   шлюза проверено на VIP `.230` (замер 01.12). При возврате на iptables/kube-proxy правила перестанут
-   совпадать с ClusterIP — тогда `toServices` (L7 не будет) либо `toCIDR`.
+   шлюза проверено на VIP `.230` (замер 01.12). Порт в правиле — **target-порт пода**, а не порт сервиса:
+   `model-catalog` публикует `8080→80`, правило на 8080 не сработало (замер 01.12). При возврате на
+   iptables/kube-proxy правила перестанут совпадать с ClusterIP — тогда `toServices` (L7 не будет) либо `toCIDR`.
 2. **L7 складывается как ИЛИ** (§3): одна цель — один объект.
-3. **Пробы kubelet — сущность `host`:** ingress без `fromEntities: [host, remote-node]` оставляет поды
-   `0/1`; ловится на `demo-test` за 5 минут, до правок боевых ns.
+3. **Пробы kubelet идут от узла:** на 1.20.3 они проходят и через default-deny NP (замер 01.12, `L3-Only
+   ALLOWED`), поэтому `fromEntities: [host, remote-node]` — страховка: при смене `enable-policy`/host-firewall
+   поды не уйдут в `0/1` молча.
 4. **ACME-солвер живёт в ns агента** (§3.3) — иначе продление сертов ломается молча.
 5. **TLS на шлюзе не инспектируется:** на `443` остаётся порт. Компенсации — LAN-гейт (`403` из pod-CIDR,
    `external-access-spec` E9), ключ `llm-svc.`, `/v2` — прямым HTTP-путём. Осознанно.

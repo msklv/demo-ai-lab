@@ -1,0 +1,237 @@
+# W8 — сетевой периметр `dsh` (dsh-spec §6.2, references/agent-network-policy.md §3.2–3.3).
+#
+# Тот же инвариант, что у `hermes`: внутри кластера — только каталог MCP + инференс + шлюз, наружу — свободно
+# (решение 28.11). Отличия от `gitops/apps/her/50-networkpolicy.yaml`: нет правила каталога моделей (у dsh его
+# нет); вход разбит на три объекта — шлюз → `dsh-auth`, `dsh-auth` → `dsh`, `dsh-auth` → шлюз.
+#
+# Замеры 01.12: DNAT до политики (правила на поды цели), L7 только в CNP, пробы kubelet идут от узла и на
+# 1.20.3 проходят даже через default-deny — `fromEntities: [host, remote-node]` оставлен как страховка.
+# Солвер ACME (`Certificate dsh`, HTTP-01 через Higress) живёт в этом ns — правило до default-deny (wave 0).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-egress-l4
+  namespace: dsh
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dsh
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: higress-system
+      ports:
+        - {protocol: TCP, port: 443}
+    # Наружу — свободно; в т.ч. `git clone` init-контейнера `seed-skills` с github.com.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 192.168.10.0/24, 169.254.0.0/16]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-egress-l7
+  namespace: dsh
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: dsh
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: doc
+            app.kubernetes.io/name: docling
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+              - {method: GET, path: "/mcp"}
+              - {method: DELETE, path: "/mcp"}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: ysrch
+            app: yandex-search
+      toPorts:
+        - ports: [{port: "8766", protocol: TCP}]
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+              - {method: GET, path: "/mcp"}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app: kuvasz
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+              - {method: GET, path: "/mcp"}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-github
+            app.kubernetes.io/name: github-mcp
+      toPorts:
+        - ports: [{port: "8101", protocol: TCP}]
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: fc
+            app: firecrawl-mcp
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+              - {method: GET, path: "/mcp"}
+    # Инференс напрямую: `/v1/*` разрешён, `/v2/*` (админ-API) закрыт путём.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: gpustack
+            app: gpustack-server
+      toPorts:
+        - ports: [{port: "30080", protocol: TCP}]
+          rules:
+            http:
+              - {method: GET, path: "/v1/.*"}
+              - {method: POST, path: "/v1/.*"}
+---
+# Вход: шлюз → oauth2-proxy (`dsh-auth:4180`).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: dsh-auth-ingress
+  namespace: dsh
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: dsh-auth
+  ingress:
+    - fromEntities: ["host", "remote-node"]        # пробы kubelet (`/ping`)
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: higress-system
+      toPorts:
+        - ports: [{port: "4180", protocol: TCP}]
+---
+# `dsh` (3080) и панель `/launch` (4181) — только от `dsh-auth` и узла: он и есть вход.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: dsh-ingress
+  namespace: dsh
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: dsh
+  ingress:
+    - fromEntities: ["host", "remote-node"]        # пробы kubelet на 3080/4181
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: dsh
+            app.kubernetes.io/name: dsh-auth
+      toPorts:
+        - ports:
+            - {port: "3080", protocol: TCP}
+            - {port: "4181", protocol: TCP}
+---
+# `dsh-auth` — за discovery/JWKS/token (`auth.`) через шлюз и к самому `dsh`.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: dsh-auth-egress
+  namespace: dsh
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: dsh-auth
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: higress-system
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: dsh
+            app.kubernetes.io/name: dsh
+      toPorts:
+        - ports:
+            - {port: "3080", protocol: TCP}
+            - {port: "4181", protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: acme-solver-allow
+  namespace: dsh
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: higress-system
+      ports:
+        - {protocol: TCP, port: 8089}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-default-deny
+  namespace: dsh
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]

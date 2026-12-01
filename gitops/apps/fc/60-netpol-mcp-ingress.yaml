@@ -1,0 +1,26 @@
+# Firecrawl MCP — ClusterIP-only: MCP-порт 8080 открыт только агентам (references/agent-network-policy.md §4).
+# Остальные поды `fc` (firecrawl-api, nuq-postgres, redis, rabbitmq, playwright) не пускаются ни на один порт
+# этого пода; свой egress (firecrawl-api:3002 и пр.) политика не трогает — она только Ingress.
+# `fromEntities: host` — проба kubelet (`/health`).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mcp-ingress
+  namespace: fc
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  endpointSelector:
+    matchLabels:
+      app: firecrawl-mcp
+  ingress:
+    - fromEntities: ["host", "remote-node"]
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: her
+            app.kubernetes.io/name: hermes
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: dsh
+            app.kubernetes.io/name: dsh
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]

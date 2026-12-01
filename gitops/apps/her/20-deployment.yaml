@@ -29,6 +29,9 @@ spec:
         app.kubernetes.io/part-of: demo-ai-lab
     spec:
       priorityClassName: demo-stand-critical
+      # Токен SA агенту не нужен: apiserver закрыт сетевой политикой (50-networkpolicy.yaml), и без токена
+      # агент не сможет к нему обратиться, даже если политику снимут при отладке (записка §7 п.8).
+      automountServiceAccountToken: false
       # Ни `runAsUser`, ни `fsGroup`: образ стартует root'ом, stage2-hook сам делает chown
       # /opt/data и drop до hermes (10000) через s6-setuidgid. Проверено H2 2026-11-06:
       #   * `fsGroup: 1000` → kubelet ставит на том 0:1000 + setgid, и s6-applyuidgid падает

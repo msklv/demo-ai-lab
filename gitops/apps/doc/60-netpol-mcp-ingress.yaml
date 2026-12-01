@@ -1,0 +1,32 @@
+# MCP-порт 8000 видят только агенты; 5001 (REST/UI) — шлюз и Open WebUI (кейс 04: `DOCLING_SERVE_URL`).
+# references/agent-network-policy.md §4: без ingress-политик звать сервер может любой под кластера.
+# `fromEntities: host` — пробы kubelet (startup `/health`, readiness `/ready`, liveness `/livez`, tcp на mcp).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mcp-ingress
+  namespace: doc
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: docling
+  ingress:
+    - fromEntities: ["host", "remote-node"]
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: higress-system
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: owu
+      toPorts:
+        - ports: [{port: "5001", protocol: TCP}]
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: her
+            app.kubernetes.io/name: hermes
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: dsh
+            app.kubernetes.io/name: dsh
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]

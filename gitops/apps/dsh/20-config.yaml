@@ -25,7 +25,9 @@ data:
             displayName: GPUStack (локальная)
             apiKeyEnv: GPUSTACK_API_KEY
             api: openai-completions
-            baseURL: https://api.demo-ai-lab.ru/v1
+            # Прямо в GPUStack (ClusterIP), а не через `api.`: L7-политика агента закрывает `/v2/*` по пути
+            # (references/agent-network-policy.md §2). Внешняя модель — по-прежнему через шлюз (DLP + страж).
+            baseURL: http://gpustack-server-cluster-ip.gpustack.svc:30080/v1
             models:
               - id: Qwen3.8-27B-UD
                 contextWindow: 131072

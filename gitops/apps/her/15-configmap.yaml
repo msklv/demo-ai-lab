@@ -35,12 +35,12 @@ data:
     hermes config set model.streaming false
     hermes config set model.max_tokens 8000
     # --- вторая модель: локальная 27B через `api.` (GPUStack, узкий ключ `her-27b`) ---
-    hermes config set providers.gpustack.base_url https://api.demo-ai-lab.ru/v1
+    hermes config set providers.gpustack.base_url http://gpustack-server-cluster-ip.gpustack.svc:30080/v1
     hermes config set providers.gpustack.api_key '${HER_GPUSTACK_KEY}'
     hermes config set providers.gpustack.request_timeout_seconds 900
     hermes config set model.aliases.local27b.model Qwen3.8-27B-UD
     hermes config set model.aliases.local27b.provider gpustack
-    hermes config set model.aliases.local27b.base_url https://api.demo-ai-lab.ru/v1
+    hermes config set model.aliases.local27b.base_url http://gpustack-server-cluster-ip.gpustack.svc:30080/v1
     hermes config set model.aliases.local27b.key_env HER_GPUSTACK_KEY
     # --- выбор моделей в панели: два провайдера по одной модели (решение владельца 2026-11-30).
     # Остальной каталог провайдеров Hermes (50 записей: openrouter, anthropic, gemini…) скрыт, чтобы
