@@ -233,8 +233,8 @@ L7-путями, инвариантом каталога и проверками
 - **ingress:** шлюз → `dsh-auth:4180`; `dsh` (`3080`, `4181`) пускает только поды `dsh-auth` своего ns.
 - **init-контейнер `seed-skills`** делает `git clone` с `github.com` — работает как раньше: egress наружу
   открыт. Перенос скиллов в образ (пин коммита при сборке) — гигиена, не условие.
-- В обоих Deployment — `automountServiceAccountToken: false`; политика — `gitops/apps/dsh/50-networkpolicy.yaml`.
-- W8 закрывается внедрением в этом порядке: скиллы → `default-deny` → проверки §6 записки.
+- В обоих Deployment — `automountServiceAccountToken: false`; политика внедрена 01.12 —
+  `gitops/apps/dsh/50-networkpolicy.yaml`, проверка — `scripts/netpol_check.py`.
 
 ## 7. Состав каталога `gitops/apps/dsh/` и образ
 
@@ -280,7 +280,7 @@ L7-путями, инвариантом каталога и проверками
 | **W5** | MCP (§6) | ✅ `initialize` → 200 у `docling`, `yandex_search`, `kuvasz` (с `X-API-KEY`); инструменты видны модели как `mcp__<server>__<tool>` |
 | **W6** | каталоги | ✅ `/opt/data/skills`: `pdf`, `xlsx`, `systematic-debugging`, `test-driven-development` (пин `2007447…`); каталог MCP (4 записи) читается по `mcp.` |
 | **W7** | SSO-гейт, `/launch` и TLS | ✅ `GET /` и `/launch` → 302 на `auth.demo-ai-lab.ru`; скриптовый вход `user-test`: callback → `/launch` 200 → `/?token` 303 → `/` 200; `Certificate` Ready (`CN=dsh.demo-ai-lab.ru`, LE, до 21.02.2027) |
-| **W8** | песочница и границы | 🟡 частично 24.11: `sandbox-local` + `sandbox-policy` + `bash-sandbox` + `approval: ask` смонтированы бандлом, `DSH_PERMISSION_MODE=workspace-write` задан явно; остаётся **внедрение NetworkPolicy по `references/agent-network-policy.md`** (§6.2) и проверка записи вне `/opt/data` |
+| **W8** | песочница и границы | ✅ 01.12: `sandbox-local` + `sandbox-policy` + `bash-sandbox` + `approval: ask`, `DSH_PERMISSION_MODE=workspace-write` и **NetworkPolicy по `references/agent-network-policy.md` внедрена** (`gitops/apps/dsh/50-networkpolicy.yaml`, пробы — `netpol_check.py`, 14 PASS). Остаток — проверка записи вне `/opt/data` (отдельный пункт) |
 
 ## 9. Риски
 
