@@ -1,8 +1,9 @@
 # rag-spec — RAGFlow v1.0.0 (Go-сборка) на стенде: SSO нет (OSS), MCP встроенный, три модели, один узел
 
-> **Версия:** v1.1 (2026-11-25) · **Статус:** **спека, не развёрнуто** — запись каталога
-> `ru.demo-ai-lab/ragflow@1.0.1` опубликована (без `remotes`, ADR-0012); Ingress `rag.` нет, хост не
-> отвечает; ns `rag` существует с 2026-11-02 и не пуст (§7.1).
+> **Версия:** v1.2 (2026-12-01) · **Статус:** **развёрнуто** в ns `rag` — R1–R4 и R9 приняты (6 подов
+> Ready, `/api/v1/system/healthz` — все пять зависимостей `ok`, `rag.` отвечает 200 снаружи).
+> **Блокер R5/R6:** индексация падает на эмбеддинге (`gpustack … 404 Model not found`, §14), при этом
+> провайдеры заведены и реранк из RAGFlow проходит — разбор в §14.
 > **Цель:** шаг 2 демо — RAGFlow (`rag.demo-ai-lab.ru`) как база знаний стенда: индексация документов
 > **внутри** контура (векторный поиск и объекты — внутри RAGFlow, отдельных Qdrant/S3 нет — решение
 > владельца 2026-11-17), эмбеддинги и реранк — **только наши** модели на 780M, генерация — локальная
@@ -149,13 +150,10 @@ Secret'ы до первого синка Argo.
 Порядок: Secret'ы → БД/движок/объекты/кэш/шина → web → worker → Ingress. `--init-superuser` живёт в
 web-поде; повторный запуск безопасен (идемпотент).
 
-### 7.1 Состояние ns `rag` до первого синка (замер 2026-11-25)
+### 7.1 Состояние ns `rag` (замер 01.12, после развёртывания)
 
-Namespace есть с 2026-11-02 и **не пуст**: два Deployment `bge-m3` и `bge-reranker-v2-m3`
-(`replicas: 0`, `nodeSelector: k8s-04`, применены руками — `last-applied`, в git их нет) и их Services.
-Перед R1 решить: удалить (`kubectl -n rag delete deploy bge-m3 bge-reranker-v2-m3`), либо оставить — но тогда
-Application `rag` ставится **без `prune`**, иначе синк удалит объекты вне git. Рабочие модели эмбеддинга и
-реранка живут в ns `gpustack`; для R6 эти Deployment не нужны.
+Два Deployment `bge-m3`/`bge-reranker-v2-m3` (replicas 0, вне git) и их Service **удалены 01.12** —
+Argo ставит `rag` штатным ApplicationSet'ом с `prune`. Рабочие модели живут в ns `gpustack`.
 
 ## 8. MCP
 
@@ -217,5 +215,27 @@ Application `rag` ставится **без `prune`**, иначе синк уд�
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| v1.2 | 2026-12-01 | **развёрнуто**: R1–R4, R9 приняты; §7.1 переписан под факт (мусор в ns удалён); §14 — факты развёртывания (required-аффинити k8s-05, NATS 10Gi + `max_file_store`, `MYSQL_DATABASE`, вход superuser только на 9381, wildcard-TLS, инстанс `default`) и **блокер R5** — 404 от GPUStack на пути ингестора при живых моделях |
 | v1.1 | 2026-11-25 | сверка с живым стендом: ns `rag` существует и не пуст (§7.1); запись каталога `@1.0.1` без `remotes`; k8s-01 исключён как размещение (23,26 GiB после карв-аута 8G); Σ requests 1,35 CPU / 5,6 GiB; `elastic-password` убран (ES без security); `lan-only-ui` — через `matchRules`; дубли §1.1/§4 и §6/§12 сняты; релизы проверены 25.11 — новее v1.0.0 нет |
 | v1.0 | 2026-11-17 | спека создана: RAGFlow v1.0.0 (Go), без SSO (OSS), встроенный MCP, **один под**: `--api` + `--ingestor` + `--syncer` под supervisor, **движок `elasticsearch` (дефолт upstream, 8.11.3)** — решения владельца 2026-11-17, MinIO внутри стека, модели `bge-m3`/`bge-reranker-v2-m3` (780M) + `Qwen3.8-27B-UD` + `deepseek-flash` через `llm-svc.`, пользователи `admin`/`data`, лимиты батчей как в OWU, размещение — k8s-05; §1.1 — перечень отклонений от upstream |
+
+## 14. Факты развёртывания (01.12)
+
+- Каталог `gitops/apps/rag/` (9 файлов) + `scripts/rag_secrets.sh` → 5 Secret'ов (`rag-db`, `rag-objects`,
+  `rag-cache`, `rag-models`, `rag-app`); значения — `ragflow.local.md` (заглушки `change_me` заполняются
+  `./scripts/rag_secrets.sh --init`).
+- Весь стек — **required-аффинити k8s-05**: у k8s-04 containerd ходит через внешний proxy
+  внешний proxy (адрес — `inventory.local.md`) и получает `connection refused` (`ImagePullBackOff`), «встанет на любой узел» не работает.
+- Отклонения, принятые при развёртывании: NATS получил PVC 10 Gi и `jetstream.max_file_store: 100GB`
+  (дефолт «75 % свободного» = 1,4 GiB не давал создать поток `RAGFLOW_TASKS`); `REGISTER_ENABLED=0`;
+  ES без security; TLS — wildcard-копия `rag-wildcard-tls` (свой серт новому хосту LE не выдаёт, Q-R4).
+- MySQL: `MYSQL_DATABASE` обязателен вместе с `MYSQL_USER` — без него `--migrate` падает `1044`.
+- Superuser `admin@ragflow.io`: `--init-superuser` засеял хеш, не совпадающий с `ADMIN_DEFAULT_PASSWORD`;
+  пароль приведён к значению из `ragflow.local.md`. Вход superuser — только на admin-консоли 9381
+  (на 9380 — `403 super admin should not login to this page`), поэтому демо-пользователь — `data@ragflow.io`.
+- Модели: провайдер `GPUStack`, инстансы `gpustack` и `default` (имя `default` нужно, когда
+  `embedding_model` задан как `модель@провайдер`); `bge-m3` требует `extra.max_dimension=1024`.
+- **Блокер R5:** `Tokenizer: gpustack embeddings API error: 404 Model not found or no running instances
+  available`, при этом `POST /v1/embeddings` тем же ключом и URL → 200 (dim 1024), `bge-m3`/`bge-reranker`
+  в GPUStack `ready=1`, реранк из RAGFlow → 200 (score 0,995). Запрос доходит до шлюза (404 — его ответ),
+  значит разбор — в имени модели, которое отправляет ингестор.

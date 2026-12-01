@@ -42,7 +42,7 @@ spec:
     spec:
       priorityClassName: demo-stand-critical
       # Весь стек — только k8s-05 (спека §1): там 30,5 GiB и прямой выход в реестр.
-      # k8s-04 тянет образы через внешний proxy 81.85.51.183:24321 и сейчас получает
+      # k8s-04 тянет образы через внешний proxy (WAN-адрес — inventory.local.md) и сейчас получает
       # `connection refused` (ImagePullBackOff), поэтому «пусть уедет куда влезет» — не вариант.
       affinity:
         nodeAffinity:
