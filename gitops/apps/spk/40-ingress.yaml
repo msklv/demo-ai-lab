@@ -1,6 +1,6 @@
 # S6 — публикация https://spk.demo-ai-lab.ru (спека architecture/specs/spk-spec.md §4, §6).
 # Свой Certificate в ns spk: TLS-секрет читается только в namespace Ingress'а.
-# Лимит тела/таймауты под загрузку 100+ МБ — проверка в S6, аннотации добавляются по факту.
+# Лимит тела/таймауты не расширяем: файлов 100+ МБ в кейсе нет (spk-spec R-S9, решение 01.12).
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
