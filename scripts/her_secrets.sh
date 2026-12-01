@@ -3,9 +3,9 @@
 #
 # Источники (оба gitignored):
 #   llm.local.md  — `svc_api_key`: статический ключ llm-svc. (Bearer → consumer llm-svc-bearer)
-#   her.local.md  — ключ GPUStack (basic auth панели снят: вход только через SSO Keycloak)
+#   hm.local.md   — ключ GPUStack (basic auth панели снят: вход только через SSO Keycloak)
 #
-#   ./scripts/her_secrets.sh --init   # один раз: дописать в her.local.md недостающие значения
+#   ./scripts/her_secrets.sh --init   # один раз: дописать в hm.local.md недостающие значения
 #   ./scripts/her_secrets.sh          # создать/обновить Secret и вывести только имена ключей
 #
 # Запускать ДО первого sync'а: без Secret под висит в CreateContainerConfigError.
@@ -19,7 +19,7 @@ sc_kubeconfig
 
 NS=her
 SECRET=her-secrets
-SRC=her.local.md
+SRC=hm.local.md
 LLM=llm.local.md
 
 put_if_absent() { # put_if_absent <файл> <ключ> <значение> — уже есть — не трогаем

@@ -1,6 +1,6 @@
 # Hermes Agent — агентский рантайм стенда (`hm.demo-ai-lab.ru`): SSO, MCP, две модели
 
-> **Версия:** v1.7 (2026-12-01) · **Статус:** **развёрнуто 2026-11-06** — ns `her`, под 1/1 Running на `k8s-02`,
+> **Версия:** v1.8 (2026-12-01) · **Статус:** **развёрнуто 2026-11-06** — ns `her`, под 1/1 Running на `k8s-02`,
 > панель `https://hm.demo-ai-lab.ru` за SSO Keycloak (клиент `hm`, публичный PKCE),
 > MCP `doc.` + `ysrch.` подключены и вызываются моделью, `deepseek-flash` через `llm-svc.` отвечает.
 > Сняты **H1–H5** и H10 (сервер), H6 — до браузерного входа владельца; H7 снят (хост снаружи, §13 п.15);
@@ -17,7 +17,7 @@
 > **Внешнее имя:** `hm.demo-ai-lab.ru` — LAN через split-DNS на `.230`, снаружи — edge (ADR-0004).
 > **Механизм развёртывания:** Argo CD, каталог `gitops/apps/her/` (plain-манифесты, как `spk/`, `doc/`);
 > Secret'ы создаются **до** первого синка и в git не попадают.
-> Ничего секретного в этом документе нет: ключи — в `her.local.md` (в `.gitignore`), в кластере — Secret `her-secrets`.
+> Ничего секретного в этом документе нет: ключи — в `hm.local.md` (в `.gitignore`), в кластере — Secret `her-secrets`.
 
 Стиль-образцы: `architecture/specs/k8s-install-spec.md` (F\*), `architecture/specs/keycloak-spec.md` (K\*),
 `architecture/specs/llm-proxy-spec.md` (P\*), `architecture/specs/gpustack-spec.md` (G\*).
@@ -66,7 +66,7 @@
 | Gateway-API | `API_SERVER_ENABLED` **не включаем** (8642 не слушаем, наружу не выставляем) | OpenAI-совместимый API агента не нужен демо, а без ключа (`API_SERVER_KEY`) он был бы открытым |
 | Конфигурация | `config.yaml` — из ConfigMap через initContainer-сид (копируется в PVC, если файла нет); секреты — из Secret в окружение | ConfigMap, смонтированный файлом поверх PVC, ломает `hermes config set` (read-only); сид идемпотентен и не затирает правки, сделанные в панели |
 | PriorityClass | `demo-stand-critical` (уже создан каталогом `keycloak`, **не пересоздавать**) | панель должна отвечать во время показа; на 02/03 при RAM-давлении поды без класса (0) эвиктятся первыми |
-| Секреты | `her-secrets` (ключ `llm-svc`, ключ GPUStack), создаётся `scripts/her_secrets.sh` из `her.local.md` | AGENTS.md: приватные файлы в git не попадают, Secret'ы — не через Argo |
+| Секреты | `her-secrets` (ключ `llm-svc`, ключ GPUStack), создаётся `scripts/her_secrets.sh` из `hm.local.md` | AGENTS.md: приватные файлы в git не попадают, Secret'ы — не через Argo |
 | Мониторинг | HTTP-монитор Kuvasz `https://hm.demo-ai-lab.ru/login` + пробы пода | `/api/status` и `/api/health` отдают `version`, commit, `install_id`, `config_version`, профили, RSS/диск без входа (вендорные probe'ы, ручки «закрыть» в приложении нет) — с 25.11 сняты на шлюзе `request-block` (`gitops/apps/her/45-block-status.yaml`), снаружи `404`; Kuvasz поэтому смотрит страницу входа, а штатная проба статуса — из пода: `kubectl -n her exec deploy/hermes -- curl -s 127.0.0.1:9119/api/status`. Снятие путей держат оба гейта: `k8s_health.py` («Технические пути снаружи») и `env_health.py` |
 
 **Вне спеки:** мессенджеры (`gateway` как Telegram/Discord-бот — egress закрыт, каналов нет), второй
@@ -99,7 +99,7 @@ dig +short @192.168.10.1 hm.demo-ai-lab.ru  # 192.168.10.230 — имя уже �
 
 | Файл / объект | Что внутри | Кто читает |
 |---|---|---|
-| `her.local.md` (корень репо, gitignored) | `llm_svc_key:`, `gpustack_key:`, `kuvasz_mcp_key:` (последний — после ADR-0009), `github_pat:` (для §7.1) | `scripts/her_secrets.sh` (awk `-F': '`), человек при ротации |
+| `hm.local.md` (корень репо, gitignored) | `llm_svc_key:`, `gpustack_key:`, `kuvasz_mcp_key:` (последний — после ADR-0009), `github_pat:` (для §7.1) | `scripts/her_secrets.sh` (awk `-F': '`), человек при ротации |
 | Secret `her-secrets` (ns `her`) | `HER_LLM_SVC_KEY`, `HER_GPUSTACK_KEY`, `KUVASZ_MCP_TOKEN`, `HER_GITHUB_PAT` (последний — при раскатке H10) | под `hermes` (env), ссылки в `config.yaml` — `${HER_…}`; под `github-mcp` секретов **не** получает (§7.1) |
 | Secret `llm-apikey` (ns `llm`) | ключи потребителей `llm-svc`, `llm-svc-bearer`, **`llm-svc-her`** (новый) | `key-auth` на `llm-svc.` |
 | `keycloak-clients.local.md` | `client_id: hm` (значение не секрет — публичный клиент; в файле фиксируется факт + redirect) | человек, сид Keycloak |
@@ -113,7 +113,7 @@ dig +short @192.168.10.1 hm.demo-ai-lab.ru  # 192.168.10.230 — имя уже �
   `llm-svc-bearer` — Hermes как OpenAI-клиент ходит именно так.
 - Ключ GPUStack — **свой** (`her-27b`), с доступом только к `Qwen3.8-27B-UD`: кейс 01 показывает
   именно выдачу узкого ключа (case 01, шаг 7). Ключи `owu`/`spk`/`beellama-test` не трогаем.
-- **GitHub PAT — только fine-grained и read-only.** `github_pat:` в `her.local.md` → `HER_GITHUB_PAT`
+- **GitHub PAT — только fine-grained и read-only.** `github_pat:` в `hm.local.md` → `HER_GITHUB_PAT`
   в Secret `her-secrets`; права: `Contents: Read`, `Issues: Read`, `Pull requests: Read`,
   `Metadata: Read` (автоматически) и только на нужные репозитории (`msklv/demo-ai-lab`).
   **Classic `ghp_` не берём:** скоупы шире нужного, и сервер на каждый запрос делает лишний `HEAD`
@@ -122,7 +122,7 @@ dig +short @192.168.10.1 hm.demo-ai-lab.ru  # 192.168.10.230 — имя уже �
   `scripts/her_secrets.sh` дополняется парой `HER_GITHUB_PAT` при раскатке H10 — до этого ключа в
   Secret нет и H10 не начинается.
 - Гигиена перед коммитом: `git ls-files | grep -E '\.local\.(md|pem)$|(^|/)\.env'` → rc=1;
-  `git check-ignore -v her.local.md` → матчится правилом `*.local.md`.
+  `git check-ignore -v hm.local.md` → матчится правилом `*.local.md`.
 
 ## 4. Развёртывание
 
@@ -702,7 +702,7 @@ kubectl -n her get pvc hermes-data                    # Bound, 10Gi
 ### H10 — GitHub MCP (self-host, внешний вызов)
 
 Предусловия: строка `api.github.com` в egress-allowlist подтверждена владельцем (вне стенда); в
-`her.local.md` есть `github_pat:`, в `her-secrets` — `HER_GITHUB_PAT` (fine-grained, read-only, только
+`hm.local.md` есть `github_pat:`, в `her-secrets` — `HER_GITHUB_PAT` (fine-grained, read-only, только
 `msklv/demo-ai-lab`); каталог `gitops/apps/mcp-github/` (§7.1) закоммичен и Application Synced/Healthy.
 
 ```bash
@@ -737,7 +737,7 @@ PAT не встречается в логах подов `hermes`/`github-mcp`; 
 | Потеря тома `hermes-data` | бэкапов нет (2026-12-01): PVC пересоздаётся из `gitops/apps/her/10-pvc.yaml`, `config.yaml` — из сида `her-config`; сессии, память, скиллы и cron не восстанавливаются |
 | Ротация ключа llm-svc | новый ключ в `llm-apikey` для consumer `llm-svc-her` → `kubectl -n her rollout restart` (старый удалить после проверки) |
 | Ротация ключа GPUStack | UI GPUStack → API Keys → новый `her-27b` → Secret → рестарт; старый revoke |
-| Ротация GitHub PAT | новый fine-grained PAT (read-only, те же репозитории) → `github_pat:` в `her.local.md` → `./scripts/her_secrets.sh` → `kubectl -n her rollout restart deploy/hermes`; старый — revoke в GitHub. Под `github-mcp` не трогаем: он токена не хранит (§7.1) |
+| Ротация GitHub PAT | новый fine-grained PAT (read-only, те же репозитории) → `github_pat:` в `hm.local.md` → `./scripts/her_secrets.sh` → `kubectl -n her rollout restart deploy/hermes`; старый — revoke в GitHub. Под `github-mcp` не трогаем: он токена не хранит (§7.1) |
 | Обслуживание GitHub MCP | логи `kubectl -n mcp-github logs deploy/github-mcp`; рестарт пода безопасен — сервер stateless, агентская сессия не рвётся (§7.1). Обновление — тег+digest в `gitops/apps/mcp-github/20-deployment.yaml` |
 | Проверка «панель не открыта» | `curl` через туннель без входа: `/` → `302` на IdP, **никогда** `200` без cookie; `/api/status` и `/api/health` → `404` (`her-status-block`, 25.11) |
 
@@ -761,7 +761,7 @@ PAT не встречается в логах подов `hermes`/`github-mcp`; 
 | R-H15 | CDP без аутентификации: `:9222` = навигация + `Runtime.evaluate` в чужом браузере | v1 — порт не слушается; sidecar — только `127.0.0.1`; отдельный под — `ClusterIP` + `NetworkPolicy` (ingress только из ns `her`), наружу никогда |
 | R-H16 | ~~На k8s-02/03 контейнеры получают урезанный набор capabilities (`CapEff 0x2000000420`), любой s6/gosu-образ падает на drop привилегий~~ **закрыт 2026-11-14** | Причина — `base_runtime_spec` (`/etc/containerd/base-ulimits.json`) с тремя caps (`AUDIT_WRITE/KILL/NET_BIND_SERVICE`) и `noNewPrivileges`, включённый 04.11 ради fd и снятый 08.11 (`health-runbook` §10d). Проверка 14.11: `base_runtime_spec=''` на всех пяти нодах; в подах 02/03 `CapBnd/CapEff=0xa80425fb`, `chown` и `setgroups` работают; образ Hermes на 02 поднялся, s6-drop до `hermes` прошёл. Обходной `nodeAffinity` снят, размещение — по §1; `scripts/k8s_health.py` теперь WARN'ит при непустом `base_runtime_spec` |
 | R-H13 | Роль-гейт `Condition - user role` не проверен на этом Keycloak | H6 включает проверку отказа явным пользователем без роли; если flow не сработает — fallback: отдельный realm/`her`-only клиент с ограниченным набором пользователей, решение фиксируется в спеке |
-| R-H17 | PAT к GitHub лежит в поде агента: любой, кто получил shell (R-H1), уводит токен | fine-grained + read-only + только нужные репозитории (§3); ротация по §10; значение не печатается в доках и не попадает в git (`her.local.md`); в логах подов не появляется — проверка в H10 |
+| R-H17 | PAT к GitHub лежит в поде агента: любой, кто получил shell (R-H1), уводит токен | fine-grained + read-only + только нужные репозитории (§3); ротация по §10; значение не печатается в доках и не попадает в git (`hm.local.md`); в логах подов не появляется — проверка в H10 |
 | R-H18 | Prompt injection из содержимого репозитория (issue/PR/код) → агент выполняет чужие инструкции | сервер в `--read-only` (писать не может), терминал без Docker-сокета, внешний LLM — только через `llm-svc.` с DLP/стражем; на демо читаем только свои репозитории; `--lockdown-mode` — резерв, если контент станет чужим (он скрывает тела issues/PR) |
 | R-H19 | Egress к `api.github.com` закроется сменой allowlist'а у ISP/внешних роутеров — молча, из кластера это не видно | замер 14.11 в журнале §13 п.13; в H10 — обязательный `curl` из пода; при таймаутах/403 смотреть allowlist и не «перезапускать под» |
 
@@ -823,6 +823,7 @@ PAT не встречается в логах подов `hermes`/`github-mcp`; 
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| v1.8 | 2026-12-01 | приватный файл кред переименован (было her.local.md) → **`hm.local.md`** по имени хоста: обновлены `scripts/her_secrets.sh`, `scripts/dsh_secrets.sh` и все ссылки в спеке (§1–§3, H10, §10, R-H17) |
 | v1.7 | 2026-12-01 | **бэкап снят с требований** (решение владельца): демо-стенд без бэкапов — §8 «Бэкап» → «нет», §10 без `hermes backup` и снапшотов (вместо «Восстановления» — «Потеря тома»), R-H3 без снапшота, H9 переименована в «мониторинг и регистрация»; журнал §13 п.18 |
 | v1.6 | 2026-11-17 | ADR-0012 переопределяет §7.1 в части каталога и набора: GitHub MCP доступен **обоим** агентам и обязан попасть в каталог `mcp.` (нужен внутренний адрес); «в каталог не публикуем» и «только у Hermes» снято, реализация — задача |
 | v1.5 | 2026-11-14 | **GitHub MCP включён в набор агента** (решение владельца): §7.1 — self-host `ghcr.io/github/github-mcp-server:v1.12.0` в ns `mcp-github` (ClusterIP, без Ingress/SSO/каталога), `--read-only` + `--toolsets repos,issues,pull_requests,users`, PAT per-request из `her-secrets`, под сервера без секретов; stateless и отсутствие env-токена в HTTP-режиме подтверждены замером; egress `api.github.com` замерен 200 из пода. Приёмка — H10, риски R-H17…R-H19, вопрос Q-H7. **Раскатка не выполнена** |

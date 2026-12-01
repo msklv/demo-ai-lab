@@ -9,7 +9,7 @@
 #   keycloak-clients.local.md — dsh-client-secret (клиент `dsh`, SSO-гейт)
 #   llm.local.md             — svc_api_key (статический ключ llm-svc., общий для стенда)
 #   kuvasz.local.md          — admin-mcp-api-key (X-API-KEY для MCP Kuvasz)
-#   her.local.md             — github_pat (fine-grained read-only PAT для MCP github; необязателен)
+#   hm.local.md              — github_pat (fine-grained read-only PAT для MCP github; необязателен)
 set -euo pipefail
 # shellcheck disable=SC1091  # путь к библиотеке динамический: $0
 . "$(dirname "$0")/lib/secrets_common.sh"
@@ -21,7 +21,7 @@ SRC=dsh.local.md
 KC=keycloak-clients.local.md
 LLM=llm.local.md
 KUV=kuvasz.local.md
-HER=her.local.md
+HER=hm.local.md
 
 if [ "${1:-}" = "--init" ]; then
   umask 077
