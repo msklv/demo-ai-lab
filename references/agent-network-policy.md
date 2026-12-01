@@ -1,38 +1,43 @@
 # Сетевой периметр агентов: NetworkPolicy для `her` и `dsh`
 
-Один источник правила «куда агенту можно». Спеки ссылаются сюда: `hermes-spec` §7.2, `dsh-spec` §6.1 и W8,
-блокер кейса 06 — `cases/README`. Внедрение — `gitops/apps/her/50-networkpolicy.yaml`,
-`gitops/apps/dsh/50-networkpolicy.yaml` (в `gitops/` сейчас нет ни одного объекта NetworkPolicy — периметр держится только на ключах и LAN-гейте).
+Один источник правила «куда агенту можно»: спеки ссылаются сюда (`hermes-spec` §7.2, `dsh-spec` §6.2 и W8,
+блокер кейса 06). Внедрение — `gitops/apps/her/50-networkpolicy.yaml`, `gitops/apps/dsh/50-networkpolicy.yaml`
+плюс ingress на MCP-серверах (§4); вне его в кластере нет ни одного объекта NetworkPolicy, и периметр
+держится только на ключах и LAN-гейте. Порядок с приёмкой — план `.hermes/plans/2026-12-01_031243-networkpolicy-agents.md`.
 
 ## 1. Инвариант и границы
 
 Агент исполняет чужой текст (письмо, PDF, страница, issue) — значит его сеть это поверхность атаки, а не
-удобство. Инвариант: **внутри кластера агент видит ровно то, что описано в каталоге MCP, плюс инференс и шлюз — и
-ничего больше: ни чужих Postgres/Redis/MinIO, ни apiserver, ни второго агента.** Наружу (в интернет) агент
-ходит как хочет: **исходящий трафик за пределы кластера дополнительно не ограничиваем** (решение владельца
-28.11) — ни allowlist по именам, ни запрета на прямые внешние вызовы.
+удобство. Инвариант: **внутри кластера агент видит ровно то, что описано в каталоге MCP, плюс инференс,
+каталог моделей и шлюз — и ничего больше: ни чужих Postgres/Redis/MinIO, ни apiserver, ни второго агента.**
+Наружу (в интернет) агент ходит как хочет: **внешний трафик дополнительно не ограничиваем** (решение
+владельца 28.11) — ни allowlist по именам, ни запрета на прямые вызовы. Следствие, которое надо знать, а не
+обнаруживать: `git clone` в init-контейнере `seed-skills` работает как раньше (вынос скиллов в образ —
+гигиена, не условие W8), а прямой вызов внешней модели мимо `llm-svc.` технически возможен — границу DLP
+держат отсутствие у агента провайдерских ключей и список инструментов, а не сеть. Формулировка
+ARCHITECTURE §6.2 «наружу — только разрешённое и обезличенное» (ADR-0008) для агентских подов сетью **не
+обеспечивается**; жёсткий запрет egress к провайдеру — отдельное решение (allowlist на ISP/ADR-0008).
 
-- NetworkPolicy — **последний эшелон**, не замена: SSO на входе (`oauth2-proxy`/Keycloak), ключи на
-  сервисах, DLP и страж на llm-маршруте остаются как были.
-- Что политика **не** решает: злоупотребление разрешённым инструментом (например, `web_search` по чужим
-  формулировкам). Это политика инструментов, `tools.include/exclude` и лимиты шлюза.
-- Точка описания взаимодействия — **каталог MCP** (`gitops/mcp-servers/*/server.json`, `mcp.`): запись в
-  каталоге = разрешение, нет записи = нет правила (§5).
+NetworkPolicy — **последний эшелон**, не замена: SSO на входе, ключи на сервисах, DLP и страж на
+llm-маршруте остаются как были. Злоупотребление разрешённым инструментом она не лечит — это
+`tools.include/exclude` и лимиты шлюза. Точка описания взаимодействия — **каталог MCP**
+(`gitops/mcp-servers/*/server.json`, `mcp.`): запись в каталоге = разрешение, нет записи = нет правила (§5).
 
 ## 2. Разрешённый egress — таблица (имена и порты из манифестов, не «по памяти»)
 
 | Назначение | ns / селектор | Порт | L7 | Кому | Зачем |
 |---|---|---|---|---|---|
-| DNS | `kube-system` / pods `k8s-app=kube-dns` | 53 UDP+TCP | — | оба | имена в конфиге (`*.svc.cluster.local`) |
-| Docling MCP | `doc` / `app.kubernetes.io/name=docling` | **8000** | `/mcp` (POST, GET, DELETE) | оба | конверсия PDF/URL |
-| Yandex Search MCP | `ysrch` / `app=yandex-search` | **8766** | `/mcp` | оба | поиск внутри контура (не вместо прямого egress) |
-| Kuvasz MCP | `monitoring` / `app=kuvasz` | **8080** | `/mcp` | оба (hermes — когда `enabled`) | мониторинг, инциденты |
-| GitHub MCP | `mcp-github` / `app.kubernetes.io/name=github-mcp` | **8101** | `/mcp` | оба | код, issues, PR |
-| Firecrawl MCP | `fc` / `app=firecrawl-mcp` | **8080** | `/mcp` | оба | страницы, crawl, скриншоты |
-| RAGFlow MCP *(план, R1–R8)* | `rag` / `app.kubernetes.io/name=ragflow` | 9380 | `/api/v1/mcp` | оба | знания (после деплоя `rag-spec`) |
-| Инференс | `gpustack` (любой под ns) | **30080** | `/v1/.*` | оба | локальные модели (`api.`) |
-| Шлюз | `higress-system` (любой под ns) | **443** | — (TLS) | оба | `api.`, `llm-svc.`, `auth.`, `mcp.`, `mon.` |
-| Интернет | `ipBlock 0.0.0.0/0` **кроме** кластера и LAN | любой | — | оба | «наружу — как хотят»: `web_fetch`, git, внешние API |
+| DNS | `kube-system` / `k8s-app=kube-dns` | 53 UDP+TCP | — | оба | имена `*.svc.cluster.local` |
+| Docling MCP | `doc` / `app.kubernetes.io/name=docling` | **8000** | `/mcp` (POST, GET, DELETE) | оба | PDF/URL |
+| Yandex Search MCP | `ysrch` / `app=yandex-search` | **8766** | `/mcp` | оба | поиск в контуре |
+| Kuvasz MCP | `monitoring` / `app=kuvasz` | **8080** | `/mcp` | оба | мониторинг |
+| GitHub MCP | `mcp-github` / `app.kubernetes.io/name=github-mcp` | **8101** | `/mcp` | оба | код, issues |
+| Firecrawl MCP | `fc` / `app=firecrawl-mcp` | **8080** | `/mcp` | оба | crawl, скриншоты |
+| RAGFlow MCP *(план, R1–R8)* | `rag` / `app.kubernetes.io/name=ragflow` | 9380 | `/api/v1/mcp` | оба | знания |
+| Каталог моделей панели | `llm` / `app=model-catalog` | **8080** | `GET /hermes-catalog.json` | только `her` | список моделей |
+| Инференс | `gpustack` / `app=gpustack-server` | **30080** | `/v1/.*` | оба | локальные модели |
+| Шлюз | `higress-system` (любой под ns) | **443** | — (TLS) | оба | `api.`, `llm-svc.`, `auth.`, `mcp.` |
+| Интернет | `ipBlock 0.0.0.0/0` **кроме** кластера и LAN | любой | — | оба | `web_fetch`, git, внешние API |
 
 **Явно не разрешено** (это и есть проверки §6): Docling `:5001` (веб-API, агенту не нужен); `fc` —
 `nuq-postgres:5432`, `redis:6379`, `rabbitmq:5672`, `playwright-service:3000`, `firecrawl-api:3002`;
@@ -40,44 +45,30 @@
 `/v2/*` (админ-API моделей и ключей); apiserver; поды другого агента. Интернет в этом списке **нет** — он
 разрешён целиком.
 
-Почему инференс **напрямую**, а не через `api.`: HTTPS на шлюзе L7-фильтровать нельзя (§7.3), а прямой
-`http://gpustack-server-cluster-ip.gpustack.svc:30080/v1` позволяет закрыть `/v2/*` (управление моделями и
-ключами) на уровне политики. Внешняя модель (`llm-svc.`) остаётся только через шлюз — там DLP и страж, и
-это правильная цена.
+**Замер 01.12 (Hubble).** Публичные имена (`api.`, `auth.`, `llm-svc.`, `mcp.`, `hm.`) резолвятся изнутри
+пода в LB-VIP `192.168.10.230`, но DNAT срабатывает **до** политики: поток виден как `her/hermes →
+higress-system/higress-gateway-…:443 to-endpoint`. Правило шлюза — по namespace, `ipBlock` на VIP не нужен.
+Pod-сеть — Cilium cluster-pool `10.0.0.0/8` (`podSubnet 10.42.0.0/16` в `kubeadm-config` устарел),
+serviceSubnet `10.99.0.0/16`. Инференс **напрямую** (не через `api.`) — затем же, почему L7 на TLS
+невозможен (§7 п.5): прямой HTTP-адрес позволяет закрыть `/v2/*` политикой, внешняя модель — только шлюз.
 
-## 3. Модель в трёх объектах на namespace
+## 3. Модель в объектах и «одна цель — один объект»
 
-1. **default-deny** — пустой `podSelector`, `Ingress` + `Egress`.
-2. **allow** — правила §2. Для MCP и инференса — `CiliumNetworkPolicy` (нужен L7), для DNS и шлюза —
-   обычная `NetworkPolicy` (L4 достаточно).
-3. **ingress** — в агентский под пускаем только шлюз: `hermes:9119`, `dsh-auth:4180`; `dsh` (3080/4181) —
-   только от `dsh-auth`, потому что он и есть вход.
+1. **allow-L4 (NP)** — DNS, шлюз, интернет: `0.0.0.0/0` с `except` на кластер, LAN и link-local, без
+   `toFQDNs` и DNS-прокси.
+2. **allow-L7 (CNP)** — MCP, каталог моделей, инференс: нужен путь.
+3. **ingress (CNP)** — шлюз **и сущность `host`**: пробы kubelet приходят с неё, а не из пода (замер 01.12:
+   `10.0.0.59 (host) → hermes:9119`). Ingress обычной NetworkPolicy, как в первой редакции записки, оставил
+   бы поды `0/1`.
+4. **default-deny (NP)** — пустой `podSelector`, `Ingress`+`Egress`; рядом — `acme-solver-allow` (§3.3).
 
-**Наружу — открыто.** Исходящий трафик в интернет не ограничиваем: разрешаем `0.0.0.0/0` с `except` на
-кластер, LAN и link-local. Так «не ограничивать внешнее» и «не пускать к соседям» живут в одном правиле без
-перечисления доменов: `toFQDNs`/allowlist по именам не нужны, DNS-прокси не требуется. Следствия, которые
-надо знать, а не обнаруживать: (1) `git clone` в init-контейнере `dsh` работает как раньше — вынос скиллов
-в образ остаётся гигиеной, а не условием W8; (2) прямой вызов внешней модели мимо `llm-svc.` технически
-возможен — границу DLP держат не сетью, а отсутствием у агента провайдерских ключей и списком инструментов;
-(3) формулировка ARCHITECTURE §6.2 «наружу — только разрешённое и обезличенное» (ADR-0008) для агентских
-подов сетью **не обеспечивается**: она держится конфигом (`llm-svc.` как единственный провайдер) и ключами.
-Жёсткий запрет прямого egress к провайдеру — отдельное решение (allowlist на ISP/ADR-0008), не эта политика.
-
-**Правило одной цели:** L7-ограничение действует, только если цель **не** описана в L3/L4-политике.
-Политики складываются как ИЛИ: `NetworkPolicy` с `port: 8000` + `CiliumNetworkPolicy` с `path: /mcp` дадут
-доступ на весь 8000. Поэтому каждая цель — ровно в одном объекте.
+L7-ограничение действует, только если цель **не** описана в L3/L4-политике: политики складываются как ИЛИ
+(`NetworkPolicy` с `port: 8000` + `CiliumNetworkPolicy` с `path: /mcp` = доступ на весь порт). Каждая цель —
+ровно в одном объекте.
 
 ### 3.1 `gitops/apps/her/50-networkpolicy.yaml`
 
 ```yaml
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: agent-default-deny, namespace: her}
-spec:
-  podSelector: {}
-  policyTypes: [Ingress, Egress]
----
-# DNS и шлюз — L4 достаточно
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: agent-egress-l4, namespace: her}
@@ -89,185 +80,187 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchLabels: {k8s-app: kube-dns}}
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
-    - to:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: higress-system}}
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: higress-system}}}]
       ports: [{protocol: TCP, port: 443}]
-    # Наружу — как хотят: весь интернет, кроме кластера, LAN и link-local.
-    # 10.0.0.0/8 накрывает pod-CIDR (Cilium cluster-pool), serviceSubnet 10.99.0.0/16
-    # (в т.ч. ClusterIP apiserver) и backend p2p 10.20.20.0/26.
-    - to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-            except: [10.0.0.0/8, 192.168.10.0/24, 169.254.0.0/16]
+    # 10.0.0.0/8 накрывает pod-CIDR (cluster-pool), serviceSubnet 10.99.0.0/16 (в т.ч. ClusterIP
+    # apiserver) и backend p2p 10.20.20.0/26.
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 192.168.10.0/24, 169.254.0.0/16]}}]
 ---
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: agent-ingress, namespace: her}
-spec:
-  podSelector: {matchLabels: {app.kubernetes.io/name: hermes}}
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: higress-system}}
-      ports: [{protocol: TCP, port: 9119}]
----
-# MCP + инференс — единственное место, где живут эти цели (L7)
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: agent-egress-l7, namespace: her}
 spec:
   endpointSelector: {matchLabels: {app.kubernetes.io/name: hermes}}
   egress:
-    - toEndpoints:
-        - matchLabels: {"k8s:io.kubernetes.pod.namespace": doc, "app.kubernetes.io/name": docling}
-      toPorts:
-        - ports: [{port: "8000", protocol: TCP}]
-          rules: {http: [{method: POST, path: "/mcp"}, {method: GET, path: "/mcp"}, {method: DELETE, path: "/mcp"}]}
-    - toEndpoints:
-        - matchLabels: {"k8s:io.kubernetes.pod.namespace": ysrch, "app": yandex-search}
-      toPorts:
-        - ports: [{port: "8766", protocol: TCP}]
-          rules: {http: [{method: POST, path: "/mcp"}, {method: GET, path: "/mcp"}]}
-    - toEndpoints:
-        - matchLabels: {"k8s:io.kubernetes.pod.namespace": monitoring, "app": kuvasz}
-      toPorts:
-        - ports: [{port: "8080", protocol: TCP}]
-          rules: {http: [{method: POST, path: "/mcp"}, {method: GET, path: "/mcp"}]}
-    - toEndpoints:
-        - matchLabels: {"k8s:io.kubernetes.pod.namespace": mcp-github, "app.kubernetes.io/name": github-mcp}
-      toPorts:
-        - ports: [{port: "8101", protocol: TCP}]
-          rules: {http: [{method: POST, path: "/mcp"}]}
-    - toEndpoints:
-        - matchLabels: {"k8s:io.kubernetes.pod.namespace": fc, "app": firecrawl-mcp}
-      toPorts:
-        - ports: [{port: "8080", protocol: TCP}]
-          rules: {http: [{method: POST, path: "/mcp"}, {method: GET, path: "/mcp"}]}
-    - toEndpoints:
-        - matchLabels: {"k8s:io.kubernetes.pod.namespace": gpustack}
-      toPorts:
-        - ports: [{port: "30080", protocol: TCP}]
-          rules: {http: [{method: GET, path: "/v1/.*"}, {method: POST, path: "/v1/.*"}]}
+    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": doc, "app.kubernetes.io/name": docling}}], toPorts: [{ports: [{port: "8000", protocol: TCP}], rules: {http: [{method: POST, path: "/mcp"}, {method: GET, path: "/mcp"}, {method: DELETE, path: "/mcp"}]}}]}
+    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": ysrch, "app": yandex-search}}], toPorts: [{ports: [{port: "8766", protocol: TCP}], rules: {http: [{method: POST, path: "/mcp"}, {method: GET, path: "/mcp"}]}}]}
+    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": monitoring, "app": kuvasz}}], toPorts: [{ports: [{port: "8080", protocol: TCP}], rules: {http: [{method: POST, path: "/mcp"}, {method: GET, path: "/mcp"}]}}]}
+    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": mcp-github, "app.kubernetes.io/name": github-mcp}}], toPorts: [{ports: [{port: "8101", protocol: TCP}], rules: {http: [{method: POST, path: "/mcp"}]}}]}
+    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": fc, "app": firecrawl-mcp}}], toPorts: [{ports: [{port: "8080", protocol: TCP}], rules: {http: [{method: POST, path: "/mcp"}, {method: GET, path: "/mcp"}]}}]}
+    # Каталог моделей панели (сид: model_catalog.providers.*.url) — без правила панель теряет список.
+    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": llm, "app": model-catalog}}], toPorts: [{ports: [{port: "8080", protocol: TCP}], rules: {http: [{method: GET, path: "/hermes-catalog.json"}]}}]}
+    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": gpustack, "app": gpustack-server}}], toPorts: [{ports: [{port: "30080", protocol: TCP}], rules: {http: [{method: GET, path: "/v1/.*"}, {method: POST, path: "/v1/.*"}]}}]}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: agent-ingress, namespace: her}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: hermes}}
+  ingress:
+    - fromEntities: ["host", "remote-node"]
+    - fromEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": higress-system}}]
+      toPorts: [{ports: [{port: "9119", protocol: TCP}]}]
 ```
 
-Для `dsh` тот же файл с заменой `namespace: dsh` и `endpointSelector: {app.kubernetes.io/name: dsh}`, плюс
-блок §3.2. Добавляя RAGFlow — строка `rag` / `ragflow:9380` / `path: /api/v1/mcp` в этот же CNP.
+### 3.2 `dsh`: отличия и вход
 
-### 3.2 `dsh`: вход и init-контейнер
+Файл `gitops/apps/dsh/50-networkpolicy.yaml` = §3.1 с заменой `namespace: her`→`dsh` и `endpointSelector`
+→ `{app.kubernetes.io/name: dsh}`; **нет** правила `model-catalog` (у `dsh` нет каталога моделей); MCP — те
+же пять; ingress не один, а три (ниже). В образе `dsh` (node:24-slim) есть `curl`, но **нет `python3`** —
+приёмочные пробы у него на `curl`/`node`.
 
 ```yaml
-# вход: шлюз → oauth2-proxy
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: agent-ingress, namespace: dsh}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: dsh-ingress, namespace: dsh}
 spec:
-  podSelector: {matchLabels: {app.kubernetes.io/name: dsh-auth}}
-  policyTypes: [Ingress]
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: dsh}}
   ingress:
-    - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: higress-system}}
-      ports: [{protocol: TCP, port: 4180}]
+    - fromEntities: ["host", "remote-node"]          # пробы kubelet на 3080/4181
+    - fromEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": dsh, "app.kubernetes.io/name": dsh-auth}}]
+      toPorts: [{ports: [{port: "3080", protocol: TCP}, {port: "4181", protocol: TCP}]}]
 ---
-# dsh-auth — к dsh (3080/4181) и в шлюз (discovery/JWKS auth.)
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: dsh-serving, namespace: dsh}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: dsh-auth-ingress, namespace: dsh}
 spec:
-  podSelector: {matchLabels: {app.kubernetes.io/name: dsh}}
-  policyTypes: [Ingress]
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: dsh-auth}}
   ingress:
-    - from:
-        - podSelector: {matchLabels: {app.kubernetes.io/name: dsh-auth}}
-      ports: [{protocol: TCP, port: 3080}, {protocol: TCP, port: 4181}]
+    - fromEntities: ["host", "remote-node"]          # /ping
+    - fromEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": higress-system}}]
+      toPorts: [{ports: [{port: "4180", protocol: TCP}]}]
+---
+# dsh-auth — к шлюзу (discovery/JWKS/token `auth.`) и к самому dsh.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: dsh-auth-egress, namespace: dsh}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: dsh-auth}}
+  egress:
+    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system, "k8s-app": kube-dns}}], toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]}
+    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": higress-system}}], toPorts: [{ports: [{port: "443", protocol: TCP}]}]}
+    - {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": dsh, "app.kubernetes.io/name": dsh}}], toPorts: [{ports: [{port: "3080", protocol: TCP}, {port: "4181", protocol: TCP}]}]}
 ```
 
-**Init-контейнер `seed-skills` делает `git clone` с github.com** — и это больше не блокер: egress наружу
-открыт (§3), клон идёт как раньше. Вынос скиллов в образ (пин коммита при сборке) или в ConfigMap остаётся
-рекомендацией по гигиене — меньше сети в старте и воспроизводимее сборка, — но W8 от него не зависит.
+### 3.3 default-deny и ACME-солвер (оба ns)
+
+cert-manager выпускает `hm`/`dsh` по HTTP-01 через Higress, а солвер живёт **в том же ns**, что агент:
+namespace-wide deny без правила для него молча обрушит продление (за 30 дней до 2027-02-04 / 2027-02-21).
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agent-default-deny, namespace: her}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: acme-solver-allow, namespace: her}
+spec:
+  podSelector: {matchLabels: {acme.cert-manager.io/http01-solver: "true"}}
+  policyTypes: [Ingress, Egress]
+  ingress: [{from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: higress-system}}}],
+             ports: [{protocol: TCP, port: 8089}]}]
+  egress: [{to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}},
+                  podSelector: {matchLabels: {k8s-app: kube-dns}}}],
+            ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]}]
+```
 
 ## 4. Ingress на самих MCP-серверах (иначе периметр односторонний)
 
-Пока у MCP-серверов нет ingress-политик, звать их может **любой** под кластера. С тем же коммитом, что и
-§3, каждой цели добавляется «кто может»:
+Пока у MCP-серверов нет ingress-политик, звать их может **любой** под кластера. Тем же заходом, что §3,
+каждой цели добавляется «кто может» — CNP с одним `ingress` **и `fromEntities: [host, remote-node]`**
+(у всех целей пробы висят именно на запираемом порту).
 
-| Цель | Кто пускается | Порт | Что остаётся публичным |
+| Цель | Порт | Кто пускается | Что остаётся публичным |
 |---|---|---|---|
-| `docling` (`doc`) | `her/hermes`, `dsh/dsh` | 8000 | шлюз → 5001 (сервис `doc.` для людей) |
-| `yandex-search` (`ysrch`) | те же | 8766 | шлюз → `/mcp` (LAN-гейт E9) |
-| `kuvasz` (`monitoring`) | те же | 8080 | шлюз → UI/`/mcp` по LAN-гейту |
-| `github-mcp` (`mcp-github`) | те же | 8101 | ничего: ClusterIP-only |
-| `firecrawl-mcp` (`fc`) | те же | 8080 | ничего: ClusterIP-only |
-| `gpustack-server` | те же | 30080 | шлюз → 30080 (`api.` для людей) |
+| `docling` (`doc`) | 8000 | `her/hermes`, `dsh/dsh` | — |
+| `docling` (`doc`) | 5001 | шлюз, **`owu`** (`DOCLING_SERVE_URL`, кейс 04) | `doc.` для людей |
+| `yandex-search` (`ysrch`) | 8766 | те же два агента | ничего: ClusterIP-only |
+| `kuvasz` (`monitoring`) | 8080 | шлюз (`mon.` UI + `/mcp`), те же агенты | `mon.` по LAN-гейту |
+| `github-mcp` (`mcp-github`) | 8101 | те же | ничего: ClusterIP-only |
+| `firecrawl-mcp` (`fc`) | 8080 | те же | ничего: ClusterIP-only |
+| `gpustack-server` (`gpustack`) | 30080 | **отложено** | шлюз → 30080 (`api.`) |
+
+`gpustack-server` не запираем в этом заходе: в ns живут оператор, device-manager'ы, CSI и воркеры, их потоки
+не сняты — закрытие ingress сорвёт инференс. Отдельная задача после инвентаря по Hubble.
 
 ## 5. Инвариант каталога (что проверять в ревью)
 
-1. **Запись в каталоге → правило.** Новый MCP-сервер: `gitops/mcp-servers/<имя>/server.json` + строка в §2 +
-   правило в CNP агентов + ingress-правило на сервере — **один коммит**.
-2. **Нет записи → нет правила.** Правило для сервиса, которого нет в каталоге, — ошибка ревью: агент не
-   должен видеть то, что не опубликовано.
-3. **Порт — только опубликованный.** У сервиса может быть несколько портов (Docling 5001/8000): в правило
-   идёт тот, который указан в `config.yaml` агента, не «соседний».
-4. Сверка при внедрении: список `ns:port` из `CiliumNetworkPolicy` должен совпадать с `remotes` каталога и
-   с `mcp_servers.*.url` в конфигах обоих агентов (сейчас: `her` — 4 записи + `kuvasz` в резерве,
-   `dsh` — 5). Автоматическую сверку (`scripts/netpol_check.py`) пока делаем руками; когда появится скрипт,
-   это станет гейтом перед коммитом.
+1. **Запись → правило:** новый MCP-сервер = `server.json` + строка в §2 + правило в CNP агентов + ingress
+   на сервере, **один коммит**. **Нет записи → нет правила:** правило для неопубликованного — ошибка ревью.
+2. **Порт — только опубликованный** (Docling 5001/8000): в правило идёт тот, что в конфиге агента.
+3. Сверка при внедрении — `scripts/netpol_check.py` (§8 п.4): `ns:port` из CNP против `mcp_servers.*.url`
+   обоих агентов и `remotes` каталога. Пока скрипта нет — руками.
 
 ## 6. Приёмка: что обязано открыться и что обязано упасть
 
-Проверка порта без `nc` (в образах его нет):
-
 ```bash
 P='import socket,sys;s=socket.socket();s.settimeout(3);sys.exit(s.connect_ex((sys.argv[1],int(sys.argv[2]))))'
-# открыто → rc=0; заблокировано → rc≠0 (обычно 110, таймаут drop'а)
-kubectl -n her exec deploy/hermes -- python3 -c "$P" docling.doc.svc.cluster.local 8000   # 0
-kubectl -n her exec deploy/hermes -- python3 -c "$P" yandex-search.ysrch.svc.cluster.local 8766  # 0
-kubectl -n her exec deploy/hermes -- python3 -c "$P" postgres.keycloak.svc.cluster.local 5432    # ≠0
-kubectl -n her exec deploy/hermes -- python3 -c "$P" docling.doc.svc.cluster.local 5001          # ≠0
-kubectl -n her exec deploy/hermes -- python3 -c "$P" nuq-postgres.fc.svc.cluster.local 5432      # ≠0
-kubectl -n her exec deploy/hermes -- python3 -c "$P" 10.99.0.1 443                               # ≠0 (apiserver, serviceSubnet 10.99.0.0/16)
-kubectl -n her exec deploy/hermes -- curl -m5 -sS -o /dev/null -w '%{http_code}\n' https://example.com   # 200 — наружу открыто
-kubectl -n dsh exec deploy/dsh -- curl -m5 -sS -X POST http://docling.doc.svc.cluster.local:8000/mcp \
-  -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | head -c 200   # 200/итог initialize
+# открыто → rc=0; заблокировано → rc≠0 (обычно 110, таймаут drop'а). В образе `dsh` python3 нет — там curl/node.
+kubectl -n her exec deploy/hermes -- python3 -c "$P" docling.doc.svc.cluster.local 8000                # 0
+kubectl -n her exec deploy/hermes -- python3 -c "$P" kuvasz.monitoring.svc.cluster.local 8080           # 0
+kubectl -n her exec deploy/hermes -- python3 -c "$P" postgres.keycloak.svc.cluster.local 5432           # ≠0
+kubectl -n her exec deploy/hermes -- python3 -c "$P" docling.doc.svc.cluster.local 5001                 # ≠0
+kubectl -n her exec deploy/hermes -- python3 -c "$P" nuq-postgres.fc.svc.cluster.local 5432             # ≠0
+kubectl -n her exec deploy/hermes -- python3 -c "$P" 10.99.0.1 443                                       # ≠0 (apiserver)
+kubectl -n her exec deploy/hermes -- curl -m5 -sS -o /dev/null -w '%{http_code}\n' https://example.com   # 200
+kubectl -n her exec deploy/hermes -- curl -s -o /dev/null -w '%{http_code}\n' \
+  http://model-catalog.llm.svc.cluster.local:8080/hermes-catalog.json                                   # 200
+kubectl -n dsh exec deploy/dsh -c dsh -- curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+  http://docling.doc.svc:8000/mcp -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize"}'                                                   # 200/итог initialize
 ```
 
-L7 проверяется отдельно: запрос на разрешённый порт, но **другой путь** должен упасть —
-`curl -m3 http://docling.doc:8000/health` (вне `/mcp`) и `curl -m3 http://gpustack-server-cluster-ip.gpustack:30080/v2/models`
-(админ-API моделей). Вердикты — `hubble observe --namespace her --verdict DROPPED` и
-`cilium status | grep -i policy`.
+L7 — отдельно: запрос на разрешённый порт, но **другой путь**, обязан упасть — `curl -m3
+http://docling.doc:8000/health` и `curl -m3 http://gpustack-server-cluster-ip.gpustack:30080/v2/models`.
+Вердикты — `hubble observe --namespace her --verdict DROPPED` (агент ноды пода: буфер у Hubble на ноду) и
+`cilium-dbg status | grep -i policy`.
 
-Что должно упасть **снаружи** агента: `kubectl -n owu exec … docling.doc:8000` — MCP-порты видны только
-двум агентам (§4). Отсутствие этого пункта — самая частая дырка: периметр настроен, а сервер открыт всем.
+Снаружи агента обязано упасть: `kubectl -n owu exec … docling.doc:8000/mcp` — MCP-порты видны только двум
+агентам (§4), при этом `docling.doc:5001/health` из `owu` — `200`. Отсутствие этого пункта — самая частая
+дырка: периметр настроен, а сервер открыт всем.
 
 ## 7. Грабли
 
-1. **DNAT.** Правило пишем на поды цели (`namespaceSelector`+`podSelector`), не на ClusterIP. Это работает
-   потому, что балансировка у нас в eBPF: Cilium 1.20.3 с `kubeProxyReplacement=true`, kube-proxy не ставим
-   (`k8s-install-spec` §3, F3) — DNAT происходит до политики, и она видит под получателя. Если стенд когда-то
-   вернут на iptables/kube-proxy, эти правила перестанут совпадать с ClusterIP — тогда `toServices`
-   (L7 для них не будет) либо `toCIDR` на ClusterIP сервисов.
-2. **L7 складывается как ИЛИ** (§3): одна цель — один объект политики.
-3. **TLS на шлюзе не инспектируется.** На `443` в `higress-system` остаётся только порт: path/host агенту не
-   ограничить. Компенсации: служебные хосты закрыты LAN-гейтом (`403` из pod-CIDR, `external-access-spec`
-   E9), у `llm-svc.` свой ключ, `/v2` GPUStack вынесен из шлюза в прямой HTTP-путь. Это осознанное
-   ограничение, а не недоделка.
-4. **`init` и сайдкары делят политику пода.** Отдельную политику контейнеру не задать: сеть одна на под.
-   Здесь это не мешает — наружу открыто, `git clone` в init идёт как обычно.
-5. **Labels шлюза ставит чарт `higress-core`** и они меняются между версиями — селектор по namespace, а не
-   по label пода.
-6. **Порядок применения.** Любой: `her` и `dsh` применяются независимо, старту пода внешняя сеть не мешает.
-   Единственное — `dsh` в момент применения сделает `rollout`, и агентская сессия оборвётся.
-7. **`automountServiceAccountToken: false`** в обоих Deployment — без токена агент не говорит с apiserver
-   даже если политику снимут при отладке.
-8. **«Наружу открыто» не отменяет DLP, но и не держит его.** Пока в Secret агента нет провайдерских ключей,
-   внешняя модель доступна только через `llm-svc.` — по конфигу. Появится ключ в `her-secrets`/`dsh-models`
-   — появится и прямой путь мимо маскирования; это проверяется на ревью секретов, а не политикой.
+1. **DNAT и VIP.** Правило пишем на поды цели, не на ClusterIP: балансировка в eBPF (Cilium 1.20.3,
+   `kubeProxyReplacement=true`, kube-proxy не ставим — `k8s-install-spec` §3, F3), DNAT до политики; для
+   шлюза проверено на VIP `.230` (замер 01.12). При возврате на iptables/kube-proxy правила перестанут
+   совпадать с ClusterIP — тогда `toServices` (L7 не будет) либо `toCIDR`.
+2. **L7 складывается как ИЛИ** (§3): одна цель — один объект.
+3. **Пробы kubelet — сущность `host`:** ingress без `fromEntities: [host, remote-node]` оставляет поды
+   `0/1`; ловится на `demo-test` за 5 минут, до правок боевых ns.
+4. **ACME-солвер живёт в ns агента** (§3.3) — иначе продление сертов ломается молча.
+5. **TLS на шлюзе не инспектируется:** на `443` остаётся порт. Компенсации — LAN-гейт (`403` из pod-CIDR,
+   `external-access-spec` E9), ключ `llm-svc.`, `/v2` — прямым HTTP-путём. Осознанно.
+6. **`init` и сайдкары делят политику пода:** отдельной политики контейнеру нет — сеть одна на под.
+7. **Labels шлюза ставит чарт `higress-core`** и меняются между версиями — селектор по namespace, не по label.
+8. **Порядок:** `her` и `dsh` независимы; deny не рестартит под (сессия цела), смена `baseURL` в оверлее
+   `dsh` — рвёт (`Recreate`). `automountServiceAccountToken: false` в обоих Deployment (сейчас нет): без
+   токена агент не говорит с apiserver, даже если политику снимут при отладке.
+9. **«Наружу открыто» не держит DLP** и не отменяет его: появится провайдерский ключ в
+   `her-secrets`/`dsh-models` — появится и путь мимо маскирования; это ревью секретов, а не политика.
 
-## 8. Внедрение и что осталось
+## 8. Внедрение и проверка
 
-1. `her`: `50-networkpolicy.yaml` (§3.1) → приёмка §6 → строка в `hermes-spec` §7.2 становится «внедрено».
-2. `dsh`: §3.1+§3.2 → W8 закрывается (второй пункт W8 — запись вне `/opt/data` — проверяется отдельно);
-   перенос скиллов из init в образ — необязательная гигиена, не условие.
-3. Ingress-политики MCP-серверов (§4) — тем же коммитом.
-4. `cases/README` кейс 06: блокер меняется на «нет» только после §6 (сейчас — «внедрение по этой записке»).
-5. После внедрения: добавить §6-проверки в `k8s_health.py` (секция «Периметр агентов») — политика, которая
-   не проверяется скриптом, расходится молча.
+1. По каждому ns: **allow → приёмка §6 → `agent-default-deny` + `acme-solver-allow` → негативы.** Манифесты
+   — §3.1–3.3; `her` и `dsh` независимы, откат — реверт коммита + `argocd app sync`.
+2. Цели-side ingress (§4) — тем же заходом; `gpustack-server` — после инвентаря потоков.
+3. Инференс у обоих агентов переводится на `http://gpustack-server-cluster-ip.gpustack.svc:30080/v1` —
+   иначе L7 `/v1/.*` мёртвое правило, а `/v2/*` достижим через `api.` с ключом.
+4. Автоматика: `scripts/netpol_check.py` и секция «Периметр агентов» в `scripts/k8s_health.py` — политика,
+   которую не проверяет скрипт, расходится молча.
+5. `cases/README` кейс 06: блокер снимается после §6; W8 в `dsh-spec` закрывается на `dsh` (остаток —
+   запись вне `/opt/data`).
