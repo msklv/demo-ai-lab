@@ -36,10 +36,9 @@
 
 - **RAGFlow развёрнут 01.12** в ns `rag` (`rag-spec` R1–R4, R9: MySQL, ES 8.11.3, MinIO, Kvrocks, NATS,
   под `ragflow` v1.0.0 на k8s-05, `rag.demo-ai-lab.ru` наружу — вход по паролю, SSO в OSS нет).
-  **Блокер кейса:** индексация падает на эмбеддинге — `Tokenizer: gpustack embeddings API error: 404
-  Model not found or no running instances available`, хотя тот же ключ и URL отвечают напрямую
-  (`/v1/embeddings` → 200, dim 1024); реранк через RAGFlow уже проходит (score ≈0,995). Без этого
-  базы не проиндексировать — основным путём кейса остаётся RAG Open WebUI (ниже).
+  Проверено 01.12: PDF на 30 слайдов → `COMPLETED`, 43 чанка; реранк через RAGFlow — score ≈0,995.
+  **Перед показом** — убедиться, что `bge-m3` в GPUStack `ready_replicas=1`: инстанс на 780M поднимается
+  ~6 мин, и в окне `starting` любой эмбеддинг возвращает `404 Model not found or no running instances`.
 - **`bge-m3` и `bge-reranker-v2-m3` задеплоены 03.11** (`vllm-rocm-igpu-custom`), приёмка с публичного
   маршрута: `/v1/embeddings` → 200 (dim 1024, 0.18 с тёплый), `/v1/rerank` → 200 (0.08 с тёплый). Перед
   сценой — только `Start`. **Не запускать с дефолтными параметрами:** первый старт без `util 0.12` /

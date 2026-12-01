@@ -32,7 +32,7 @@
 | `llm` | [`llm.demo-ai-lab.ru`](https://llm.demo-ai-lab.ru) | внешний LLM через `ai-proxy` (DeepSeek) + DLP + страж + лимиты | JWT Keycloak (`client_credentials`) | маршрут есть, развитие на паузе (`llm-svc.` в работе) |
 | `llm-svc` | [`llm-svc.demo-ai-lab.ru`](https://llm-svc.demo-ai-lab.ru) | тот же внешний LLM для сервисов | статический ключ: `x-api-key` или `Bearer` | работает |
 | `owu` | [`owu.demo-ai-lab.ru`](https://owu.demo-ai-lab.ru) | Open WebUI (чат к моделям; RAG на `bge-m3` + реранк 780M) | SSO | работает |
-| `rag` | [`rag.demo-ai-lab.ru`](https://rag.demo-ai-lab.ru) | RAGFlow; MCP — `POST /api/v1/mcp` (in-cluster) | SSO нет (OSS без OAuth), пароль | развёрнуто 01.12: R1–R4, R9 (`rag-spec`), индексация — блокер R5 |
+| `rag` | [`rag.demo-ai-lab.ru`](https://rag.demo-ai-lab.ru) | RAGFlow; MCP — `POST /api/v1/mcp` (in-cluster) | SSO нет (OSS без OAuth), пароль | развёрнуто 01.12: R1–R5, R9 (`rag-spec`), индексация 43 чанка |
 | `doc` | [`doc.demo-ai-lab.ru`](https://doc.demo-ai-lab.ru) | Docling: OCR/разбор на `/`; MCP `/mcp` — только in-cluster | нет | работает |
 | `spk` | [`spk.demo-ai-lab.ru`](https://spk.demo-ai-lab.ru) | Speakr (транскрибация, саммари через `llm-svc.`) | SSO + локальная форма (запасной вход) | работает |
 | `ysrch` | внешнего адреса нет | Yandex Search MCP `/mcp` — только in-cluster | ключ Search API внутри сервиса | работает (в каталоге `mcp.`) |
