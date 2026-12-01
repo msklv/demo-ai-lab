@@ -1,9 +1,9 @@
 # Спецификация установки Docling Serve + Docling MCP (разбор документов, OCR)
 
-> **Версия:** v1.6 (2026-11-24) · **Статус:** **развёрнуто 2026-10-28 (Argo CD, ns `doc`); D1, D2, D5
+> **Версия:** v1.7 (2026-12-01) · **Статус:** **развёрнуто 2026-10-28 (Argo CD, ns `doc`); D1, D2, D5
 > сняты; с 2026-11-24 распознавание по умолчанию — VLM через `GLM-OCR` на 5070 Ti (§5.1): запрос без
 > параметров уходит в модель, `pipeline=standard` остаётся для CPU; образ v1.39.0, D7 принята живьём
-> (скан → markdown за 2,1 с)**
+> (скан → markdown за 2,1 с); R-D13 принят 01.12 — конвертацию показываем только в кейсе 04**
 > **Цель:** шаг 2 демо — PDF/сканы → markdown/JSON с таблицами и текстом. Пути распознавания: **VLM**
 > (`GLM-OCR` на карте, дефолт) и **CPU** (`tesserocr`, `ru-en` — когда карту отдали другому набору). И
 > **MCP-сервер** над тем же движком: агенты шага 4 получают инструменты разбора
@@ -215,7 +215,8 @@ curl -s --resolve doc.demo-ai-lab.ru:443:192.168.10.230 -F 'files=@scan.png' \
 
 - **Карта.** `GLM-OCR` при `util 0.9` держит 12146 из 16311 MiB → путь живёт только в наборе кейса 04.
   Раз VLM стал дефолтом, при погашенной модели падает **обычная** конвертация: клиенту нужен явный
-  `pipeline=standard` (`cases/04` — `Start GLM-OCR` до показа, `Stop 27B`).
+  `pipeline=standard` (`cases/04` — `Start GLM-OCR` до показа, `Stop 27B`). **Принято 01.12:** конвертацию
+  показываем только в кейсе 04, падение вне него блокером не считается (`R-D13`).
 - **Что теряется.** VLM-путь отдаёт markdown модели: нет layout-объектов, bbox и table-structure,
   `do_table_structure`/`do_ocr` в нём не участвуют; таблицы — как их нарисовала модель.
 - **Клиенты.** MCP идёт в VLM по дефолту, но выбрать CPU не может — параметра `pipeline` у адаптера нет.
@@ -330,7 +331,7 @@ kubectl -n doc exec deploy/docling -c docling-serve -- env | grep -c VLM_PRESET 
 | **R-D10** | `docling-mcp-server` может отсутствовать именно в `-cpu`-варианте образа (в доках пример на `docling-serve`) | D2 проверяет `which docling-mcp-server`; если нет — MCP из base-образа/`docling-mcp` (плюс pull), факт в §10 |
 | **R-D11** | Публичный MCP: злоупотребление инструментами и внешними вызовами | `limit-count` на `/mcp`, лимиты размера/страниц; риск принят владельцем; детали — локальный отчёт ИБ 2026-11-05 |
 | **R-D12** | `DOCLING_MCP_SERVICE_TIMEOUT` по умолчанию 300 с — скан на CPU не успевает | явно 1800 с; `FALLBACK_TO_LOCAL=false`, чтобы не подтянуть второй комплект моделей |
-| **R-D13** | VLM стал дефолтом ⇒ погашенная модель роняет **обычную** конвертацию (OWU, MCP, UI) | у всех один фолбэк: `pipeline=standard` (CPU `ru-en`); на сцене `Start GLM-OCR` до показа; проверка — `capabilities.pipelines.default` |
+| **R-D13** | VLM стал дефолтом ⇒ погашенная модель роняет **обычную** конвертацию (OWU, MCP, UI) | **принят 01.12:** конвертацию показываем только в кейсе 04 — вне него падение блокером не считается; фолбэк для случайного клиента — `pipeline=standard` (CPU `ru-en`); проверка — `capabilities.pipelines.default` |
 | **R-D14** | Дефолт VLM без явного `pipeline=standard` может тихо «съесть» не-скан PDF (VLM иначе смотрит на страницу) | на сцене сканы; для договоров/текстовых PDF передавать `pipeline=standard` и сравнивать выход |
 | **R-D15** | Ключ GPUStack внутри сервиса | только `Secret docling-ocr` (`allowed_model_names: [GLM-OCR]`), в запросы клиентов не попадает; ротация — `scripts/docling_secrets.sh` + `rollout restart` |
 | **R-D16** | Монкипатч `sitecustomize.py` (дефолт `vlm_pipeline_preset`) при апгрейде образа может перестать применяться | патч ловит исключение и пишет `vlm_pipeline_preset default patch failed`; симптом — конверсия висит на скачивании `granite-docling` и `504`; лечение — сверить поле в модели опций и поправить ConfigMap, при смене API — откатиться на `pipeline=vlm` в запросах |
@@ -360,6 +361,7 @@ kubectl -n doc exec deploy/docling -c docling-serve -- env | grep -c VLM_PRESET 
 
 | Версия | Дата | Что |
 |---|---|---|
+| v1.7 | 2026-12-01 | **R-D13 принят решением владельца: вне кейса 04 падение конвертации блокером не считается.** Docling показываем один раз — в кейсе OCR, под набором `GLM-OCR`; после кейса модель гасится под 05/06, и дефолтный VLM-путь `doc.`/MCP недоступен — это принято, а не дефект. Механика не меняется: `pipelines.default=vlm`, `vlm_pipeline.default=glm-ocr` (проверено 01.12), явный `pipeline=standard` остаётся рабочей дорогой для случайных клиентов |
 | v1.6 | 2026-11-24 | **VLM стал дефолтом сервиса, образ v1.38.2 → v1.39.0.** Ради `DOCLING_SERVE_DEFAULT_PIPELINE` (в 1.38.2 его нет): `DEFAULT_PIPELINE=vlm` + `ALLOWED_PIPELINES=standard,vlm`. Грабли, найденные живьём: без пресета в запросе движок уходит в legacy-ветку с зашитым `granite-docling-258M` и докачкой с HF (`504` через 120 с), потому что `DEFAULT_VLM_PRESET` действует только на `preset=default`; лечение — ConfigMap `docling-vlm-default` с `sitecustomize.py`, который ставит `glm-ocr` дефолтом поля `vlm_pipeline_preset` (проверено: `ConvertDocumentsOptions().vlm_pipeline_preset == "glm-ocr"`). Замеры конфигом из манифеста (под `docling-vlmreal`): без параметров → `success` 2,1 с, `Batch processed 1 images in 0.55s`; `pipeline=standard` → CPU `ru-en` на старых артефактах PVC (совместимы с docling 2.152.0); MCP `tools/call` тоже уходит в `GLM-OCR`. Добавлены риск R-D16 и оговорка, что CPU-путь агенту через MCP недоступен |
 | v1.5 | 2026-11-24 | **Подключён VLM-путь OCR → `GLM-OCR` (§5.1):** `ENABLE_REMOTE_SERVICES=true`, серверный пресет `glm-ocr` (`custom_vlm_presets`, движок `api` на `https://api.demo-ai-lab.ru/v1/chat/completions`, `params.model=GLM-OCR`, промпт `Text Recognition:`, markdown, `max_tokens 4096`, `timeout 120`), `DEFAULT_VLM_PRESET=glm-ocr`; ключ GPUStack — `Secret docling-ocr` через `scripts/docling_secrets.sh`, в манифесте только `secretKeyRef` и подстановка `$(GLM_OCR_API_KEY)`. `ALLOW_CUSTOM_VLM_CONFIG` оставлен `false` (публичный `doc.` не должен принимать чужой URL). Живой замер: русский скан → `success` за 2,1 с, `Batch processed 1 images in 0.55s`, 4452 токена, текст верный; дефолт остаётся CPU `ru-en`. Добавлены фаза D7, риски R-D13…R-D15, §9 ужат (таблица «что забывают» дублировала §1), открытый вопрос про VLM через MCP |
 | v1.4 | 2026-11-03 | **Синхронный лимит поднят 120 → 600 с** (`DOCLING_SERVE_MAX_SYNC_WAIT` в `gitops/apps/doc/30-deployment.yaml`). Причина: OWU зовёт синхронный `/v1/convert/file` **без клиентского таймаута** (`retrieval/loaders/main.py:272`), поэтому единственный предел — лимит docling, а дефолтные 120 с не хватали на сканы с OCR (`tesseract boxClipToRectangle` в логах) → пользователь видел `Error calling Docling API: Gateway Timeout … MAX_SYNC_WAIT=120`. Потолок для async-пути (`MAX_DOCUMENT_TIMEOUT=1800`) не менялся; при разборе дольше 10 мин по-прежнему async → markdown → загрузка в OWU |
