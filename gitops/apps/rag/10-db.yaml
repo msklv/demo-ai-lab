@@ -54,6 +54,11 @@ spec:
                 secretKeyRef:
                   name: rag-db
                   key: MYSQL_ROOT_PASSWORD
+            # MYSQL_DATABASE обязателен вместе с MYSQL_USER: без него entrypoint MySQL не создаёт
+            # пользователя и гранты, и `--migrate` падает 1044 «Access denied for user ... to database
+            # 'rag_flow'» (проверено 01.12).
+            - name: MYSQL_DATABASE
+              value: rag_flow
             - name: MYSQL_USER
               valueFrom:
                 secretKeyRef:
