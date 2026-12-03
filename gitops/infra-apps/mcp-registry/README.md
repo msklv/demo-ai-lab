@@ -6,9 +6,9 @@
 Каталог **не проксирует** вызовы инструментов: он отдаёт метаданные (`/v0`, витрина на `/`),
 сами вызовы идут через Higress (`mcp-server`/`mcp-proxy`, ADR-0005).
 
-В каталоге три сервера: `ru.demo-ai-lab/docling@1.0.0`, `ru.demo-ai-lab/yandex-search@1.0.0`,
-`ru.demo-ai-lab/kuvasz@1.0.0` (`https://mon.demo-ai-lab.ru/mcp` — хост только из LAN, вызов
-требует API-ключ `ADMIN_MCP_API_KEY`; опубликован 2026-11-09).
+В каталоге шесть серверов (`gitops/mcp-servers/`): `docling@1.0.1`, `yandex-search@1.0.1`,
+`ragflow@1.0.1`, `kuvasz@1.0.1`, `github@1.0.0`, `firecrawl@1.0.0`. У `kuvasz` (`/mcp` — только из LAN)
+вызов требует API-ключ `ADMIN_MCP_API_KEY`.
 
 | Файл | Sync-wave | Что |
 |---|---|---|

@@ -32,7 +32,7 @@ ns `gpustack`. Спека: `architecture/specs/gpustack-spec.md`; миграци
 
 ## Апгрейд
 
-1. В `kustomization.yaml` — `helmCharts[0].version`, в `gitops/values/gpustack.yaml` — `image.tag`
+1. В `kustomization.yaml` — `helmCharts[0].version`, в `values-gpustack.yaml` — `image.tag`
    (образы предтянуть на k8s-04: без предтяжки апгрейд встанет на pull — спека §7).
 2. Прогнать рендер и сравнить с живым состоянием **до** пуша:
    ```bash

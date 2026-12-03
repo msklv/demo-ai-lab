@@ -377,7 +377,7 @@ spec:
 |---|---|---|---|---|
 | `user-test` | `keycloak-users.local.md` | `app-user` | `email: user-test@demo-ai-lab.ru`, `firstName: Test`, `lastName: User` | демонстрация «обычного» входа в приложения |
 | `admin-test` | `keycloak-users.local.md` | `app-admin` (+`app-user` композитом) | `email: admin-test@demo-ai-lab.ru`, `firstName: Admin`, `lastName: Test` | демонстрация админ-функций в приложениях |
-| `hlpp-01…hlpp-40` (пул зала) | `keycloak-users.local.md`, секция «Пул демо-учёток (HighLoad++ 2026)» | `app-user` | `email: hlpp-NN@demo-ai-lab.ru`, `firstName/lastName: HighLoad / Guest NN` | по одной учётке на гостя: квоты `ai-token-ratelimit` и access-лог различают гостей по `x-consumer`; созданы 2026-11-30 скриптом `scripts/keycloak_demo_pool.py` (прежний пул `devrel01…devrel20` удалён в тот же день), пароли по 20 символов, вход в GPUStack — без ручной активации (`gpustack-spec` G7.4/G7.7) |
+| `hlpp-01…hlpp-40` (пул зала) | на время показа — `keycloak-users.local.md` | `app-user` | `email: hlpp-NN@demo-ai-lab.ru`, `firstName/lastName: HighLoad / Guest NN` | по одной учётке на гостя: квоты `ai-token-ratelimit` и access-лог различают гостей по `x-consumer`; вход в GPUStack — без ручной активации (`gpustack-spec` G7.4/G7.7). **Снят 2026-12-04**: учётки удалены, пароли стёрты из приватного файла, воссоздание — `scripts/keycloak_demo_pool.py --prefix hlpp --count 40` |
 
 - Пароли ставятся **не временными** (`temporary=false`) — иначе первый вход упрётся в смену пароля,
   а история паролей/политика не нужны на демо.
