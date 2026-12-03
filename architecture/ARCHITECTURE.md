@@ -246,7 +246,7 @@ k8s-01 вне пула.
   TLS не терминируется, SNI только на зону, `:80` → 301 (HTTP-01); origin — `https://192.168.10.230:443`
   через `vmhop.service` на 02/03. Входящих в uplink не требуется (NAT 80/443 — только с адреса VM).
   **ACME:** wildcard до 17.01.2027, DNS-01 недоступен — продление отдельной работой; issuer
-  `letsencrypt-wildcard` снят, 11 сертов живут до 17.01–02.02.2027 (`TODO.md`). Риски: нет
+  `letsencrypt-wildcard` снят, 11 сертов живут до 17.01–02.02.2027 (локальный `TODO.local.md`). Риски: нет
   anti-DDoS и IPv6, VM — SPOF; периметр служебных UI — отдельная работа (локальный отчёт ИБ).
   Спека — `architecture/specs/external-access-spec.md` (E1–E5, E7; E6 снят).
 - **LAN-путь (основной для демо)**: split-DNS на MikroTik — `demo-ai-lab.ru` и regexp
@@ -282,7 +282,7 @@ k8s-01 вне пула.
 | 3 | containerd / swap | **готово на всех пяти**: containerd 2.2.1 + CRI, swap off, `/etc/hosts` (`pb-k8s-prep`; включая k8s-05). |
 | 4 | Дискретный GPU | **RTX 5070 Ti 16G в k8s-04** (MAXSUN iCraft OC, 16 303 MiB, VBIOS `98.03.58.40.34`, driver 595-open hold); ранее в доках значилась 5060 Ti — `hardware-inventory.md`. Конфиг `Qwen3.8-27B-UD` в GPUStack ещё не заведён (кейс 01, B0–B7). |
 | 5 | DHCP-резервирование нод | **все пять bound**: 01→.250, 02→.253, 03→.254, 04→.252, 05→.251; резерв матчится по client-id (DUID) — `network/mikrotik.md` §3.5. |
-| 6 | Внешняя доступность | **внешняя VM + два SSH-hop'а (ADR-0004)**: DNS зоны reg.ru (`A @`/`A *` → адрес VM), вход `haproxy :443` `mode tcp`, TLS passthrough, `:80` → 301 (HTTP-01); origin `.230:443` через `vmhop` 02/03. Приёмка: публичный 200, `hm.` по HTTP-01. Остатки: 11 сертов живут до 17.01–02.02.2027 (issuer снят, продление — `TODO.md`), VM — SPOF, периметр служебных UI — отдельная работа. |
+| 6 | Внешняя доступность | **внешняя VM + два SSH-hop'а (ADR-0004)**: DNS зоны reg.ru (`A @`/`A *` → адрес VM), вход `haproxy :443` `mode tcp`, TLS passthrough, `:80` → 301 (HTTP-01); origin `.230:443` через `vmhop` 02/03. Приёмка: публичный 200, `hm.` по HTTP-01. Остатки: 11 сертов живут до 17.01–02.02.2027 (issuer снят, продление — локальный `TODO.local.md`), VM — SPOF, периметр служебных UI — отдельная работа. |
 | 7 | Дисковая модель нод | **готова**: root-LV 100G (04 — 224G), LV longhorn 250G на 02/03/04 + 500G на 05, k8s-01 без LV; open-iscsi ×5. Диск 04 — 1 TB (+ LV `data` 454.6G). |
 | 8 | k8s-01 | **введена**: control-plane #1 + компьют; F0 закрыт (см. #3). |
 | 9 | Endpoint API (controlPlaneEndpoint) | **работает**: kube-vip VIP `.240` (ADR-0003 вариант A); держит лидер CP, вне DHCP-пула. |
