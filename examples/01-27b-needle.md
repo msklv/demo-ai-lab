@@ -1,6 +1,6 @@
 # 01 — 27B на одной карте: ответ и needle
 
-Снято **01.12.2026** на стенде: `Qwen3.8-27B-UD`, custom backend `beellama-custom` (llama.cpp v0.4.8,
+Снято **01.12.2026** на стенде: `Qwen3.8-27B`, custom backend `beellama-custom` (llama.cpp v0.4.8,
 `-c 128000`, `-ctk/-ctv kvarn4`, `--spec-type draft-mtp`, `-np 1`). Прямой `/v1/chat/completions` к `api.`
 
 ## Пример 1 — короткий ответ
@@ -8,7 +8,7 @@
 ```bash
 curl -sS https://api.demo-ai-lab.ru/v1/chat/completions \
   -H "Authorization: Bearer ***" -H 'Content-Type: application/json' \
-  -d '{"model":"Qwen3.8-27B-UD","max_tokens":512,"messages":[{"role":"user",
+  -d '{"model":"Qwen3.8-27B","max_tokens":512,"messages":[{"role":"user",
        "content":"Одним предложением: почему 27B в 3-битном кванте помещается на 16 ГБ видеопамяти?"}]}'
 ```
 

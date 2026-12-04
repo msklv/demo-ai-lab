@@ -16,7 +16,7 @@
 
 Приёмка (всё обязательно):
 
-- [x] модель `Qwen3.8-27B-UD` `RUNNING` (2026-11-02, инстанс `-wxqeh`, порт 40017); `GET /v1/models` через
+- [x] модель `Qwen3.8-27B` `RUNNING` (2026-11-02, инстанс `-wxqeh`, порт 40017); `GET /v1/models` через
       `https://api.demo-ai-lab.ru` её отдаёт (ключ `beellama-test`, маршрут заводится руками — B3a);
 - [x] chat completion `max_tokens: 800` → `content` `391`, `reasoning_tokens` 70;
 - [x] в логах инстанса `draft acceptance` ≥ 0.55 (0.54–0.75, mean draft len 2.96–3.24);
@@ -25,8 +25,9 @@
 - [x] замеры по §6: `run_salt=77101/77102`, `cached_tokens = 0` во всех, decode/prefill в допуске −10 %
       (decode 4K 44.7/44.1 · 32K 38.6/37.8 · max 21.7/22.3; MTP 54–58 %; разброс ≤ 2.8 %);
 - [ ] окно открыто и закрыто **явной командой владельца** (§5);
-- [ ] **состояние возвращено** (§8): набор — `Qwen3Guard-Gen-4B` `RUNNING`, `gemma-4-12B` + `whisper-turbo`
-      `Stopped` (как до окна; со стражем на карте они не уживаются — 0.80 + 0.63 > 1).
+- [ ] **состояние возвращено** (§8): набор — `Qwen3Guard-Gen-4B` `RUNNING`, `whisper-turbo`
+      `Stopped` (как до окна; со стражем на карте они не уживаются — 0.80 + 0.63 > 1). резервный чат
+      снят 05.12.2026 — возвращать нечего.
 
 ## 2. Живые факты (замер 2026-10-29, сверки 11-02 и 11-09)
 
@@ -34,8 +35,8 @@
 |---|---|
 | Нода / GPU | `k8s-04` (`192.168.10.252`), Ubuntu 24.04, драйвер `595.99.02`, CUDA 13.x; карта — **RTX 5070 Ti, 16 303 MiB, sm_120, VBIOS `98.03.58.40.34`**, 300 W, PCIe Gen4 x4 (сверка 11-09; в снимке 10-17 значилась 5060 Ti — хронология в `architecture/hardware-inventory.md`) |
 | GPUStack | **v2.2.3** (`/version` → `1cfcbbf`), ns `gpustack`, UI/API `api.demo-ai-lab.ru` |
-| Резиденты, 11-02 | `Qwen3Guard-Gen-4B` (vLLM 0.25.1, id 5, `util 0.80`, `--max-model-len 32768`, `--enforce-eager`) **RUNNING ~12940 MiB**, порт 40024; `gemma-4-12B` и `whisper-turbo` — `replicas: 0` (чат `owu` и транскрибация `spk` не работают); свободно 2901 |
-| Нужно под BeeLlama | **15096 MiB** idle / **15524** @122K → **карта только эксклюзивно**: под окно гасится страж (gemma/whisper уже `Stopped`) |
+| Резиденты, 11-02 | `Qwen3Guard-Gen-4B` (vLLM 0.25.1, id 5, `util 0.80`, `--max-model-len 32768`, `--enforce-eager`) **RUNNING ~12940 MiB**, порт 40024; чат и `whisper-turbo` — `replicas: 0` (чат `owu` и транскрибация `spk` не работают); свободно 2901 |
+| Нужно под BeeLlama | **15096 MiB** idle / **15524** @122K → **карта только эксклюзивно**: под окно гасится страж (чат/whisper уже `Stopped`) |
 | Custom-бэкенды | зарегистрированы только built-in (`vLLM`, `SGLang`, `MindIE`, `VoxBox`, `llama.cpp` = stock, `TensorRT-LLM`, `Text-Embeddings-Inference`) — своих нет |
 | Каталог GPUStack | `/var/lib/gpustack` — hostPath воркера, в под инстанса монтируется **тем же путём** (проверено на поде `whisper-turbo-cv1xl`; `runtimeClassName: nvidia`) |
 | BeeLlama на диске | `~/beellama-dist/v0.4.8/` (635 MB: `llama-server` + `libllama*`/`libggml*`/`libmtp*`, rpath `$ORIGIN`); `~/beellama-dist/cuda-libs/` (1.1 GB: `libcudart.so.13`, `libcublas*.so.13`) |
@@ -55,7 +56,7 @@ InferenceBackend beellama-custom   ──►   под инстанса (runtimeC
   image: nvidia/cuda:13.3.0-runtime-ubuntu24.04
   health_check_path: /health             /var/lib/gpustack/models/beellama-qwen38/
   default_env: LD_LIBRARY_PATH=…           ├── Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  (hardlink)
-Model Qwen3.8-27B-UD                       ├── v0.4.8/llama-server + libggml*/libllama* (hardlink)
+Model Qwen3.8-27B                       ├── v0.4.8/llama-server + libggml*/libllama* (hardlink)
   local_path: …/beellama-qwen38            ├── cuda-libs/  (cudart, cublas, cublasLt 13.x)
   run_command: exact RUNBOOK §6 flags      └── hostlibs/   (libgomp.so.1, libstdc++.so.6)
   --host 0.0.0.0 --port {{port}}
@@ -100,7 +101,7 @@ chmod -R a+rX "$D"; du -sh "$D"; df -h "$D" | tail -1
 | Закрытие | «закончили», «возвращай модели» | B6 по §8 |
 | Молчание, «посмотрим», вопрос про спеку | — | **ничего не выгружать**, ждать команды |
 
-- Состояние между командами («резиденты `Stopped`, `Qwen3.8-27B-UD` `RUNNING`») — **штатное состояние окна**,
+- Состояние между командами («резиденты `Stopped`, `Qwen3.8-27B` `RUNNING`») — **штатное состояние окна**,
   а не авария: авто-отката по таймауту нет, «через час верну сам» нет.
 - Перед открытием подтвердить, что демо не показывают и чат `owu` / транскрибация `spk` не нужны
   (на время окна они недоступны). Нет подтверждения — окно не открывается.
@@ -111,7 +112,7 @@ chmod -R a+rX "$D"; du -sh "$D"; df -h "$D" | tail -1
 
 | № | Начало: команда, дата-время МСК | Конец | `run_salt` ×2 | decode 4K / 32K / max, ток/с | MTP accept | Вердикт |
 |---|---|---|---|---|---|---|
-| 1 | 2026-11-02 22:13, «да, открываю окно» (резидент — страж `Qwen3Guard-Gen-4B`, gemma/whisper уже `Stopped`) | окно открыто | 77101, 77102 | 44.7 / 38.6 / 21.7 · 44.1 / 37.8 / 22.3 | 55–58 % (бенч), до 0.75 (needle) | **PASS** — всё в допуске −10 %, `cached_tokens=0`, Xid нет, 0 рестартов |
+| 1 | 2026-11-02 22:13, «да, открываю окно» (резидент — страж `Qwen3Guard-Gen-4B`, чат/whisper уже `Stopped`) | окно открыто | 77101, 77102 | 44.7 / 38.6 / 21.7 · 44.1 / 37.8 / 22.3 | 55–58 % (бенч), до 0.75 (needle) | **PASS** — всё в допуске −10 %, `cached_tokens=0`, Xid нет, 0 рестартов |
 | 2 | 2026-11-09 23:21, «протестируй скорость по старой методологии» (продление; на карте только BeeLlama `-yaft4`, порт 40001) | окно открыто | 88101, 88102 | 80.8 / 65.4 / 41.7 · 77.7 / 58.8 / 42.5 | 46–62 % (бенч) | **PASS** — `cached_tokens=0` в 6 замерах, разброс ≤ 11 %, prefill/decode в 1.7–1.9× выше прогона 1. Причина — карта в живом замере **5070 Ti**, не софт (флаги, GGUF и `bench_speed.py` `sha256 80b2466b…` те же) |
 
 ## 6. Методика измерений
@@ -171,7 +172,7 @@ MTP < 0.5 → `--spec-type draft-mtp` не поднялся либо взят н
 Расхождение — стоп, обновить §2 (цифры устарели).
 
 **B1 — выгрузка целевых LLM** (только по команде владельца, §5). UI → `Model Service → Deployments` →
-`Stop` у `Qwen3Guard-Gen-4B`, `gemma-4-12B`, `whisper-turbo`. Не `kubectl scale` и не удаление: состояние в БД
+`Stop` у `Qwen3Guard-Gen-4B`, `whisper-turbo`. Не `kubectl scale` и не удаление: состояние в БД
 GPUStack должно остаться `Stopped`, чтобы `Start` вернул ту же конфигурацию. Приёмка: занято < 300 MiB,
 процессов `VLLM::EngineCore`/`python` нет (остаток — чужие поды без CUDA, это норма). На время окна чат `owu`
 и транскрибация `spk` не работают; ключи не трогаем.
@@ -206,7 +207,7 @@ version_configs:
     run_command: >-
       /var/lib/gpustack/models/beellama-qwen38/v0.4.8/llama-server
       -m {{model_path}}/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf
-      --alias Qwen3.8-27B-UD
+      --alias Qwen3.8-27B
       --spec-type draft-mtp
       --spec-draft-n-max 3
       -ngl 99
@@ -251,7 +252,7 @@ custom backends не поддерживается); `LD_LIBRARY_PATH` из тр�
 model route** → `/v1/*` отвечает `404 Model not found` при `RUNNING` инстансе, лечится `POST /v2/model-routes`
 (`{"name":…,"categories":["llm"],"targets":[{"model_id":N,"use_model_route_name":true}]}`); UI маршрут создаёт сам.
 
-**B4 — деплой модели.** `name: Qwen3.8-27B-UD` (равно `--alias`), `source: Local Path` →
+**B4 — деплой модели.** `name: Qwen3.8-27B` (равно `--alias`), `source: Local Path` →
 `/var/lib/gpustack/models/beellama-qwen38`, backend/version `beellama-custom` / `0.4.8`, category `llm`,
 replicas 1, worker `k8s-04` (GPU авто; при отказе валидации — `k8s-04:cuda:0` руками), restart on error
 включено. Эквивалент API — `POST /v2/models` с теми же полями и `meta.max_model_len: 128000`.
@@ -260,39 +261,36 @@ replicas 1, worker `k8s-04` (GPU авто; при отказе валидаци�
 `n_ctx = 128000`, нет `no kernel image` / `cudaMalloc failed`.
 
 **B5 — приёмка функционала и скорости.** `API Keys → Create` — **новый** ключ `beellama-test`, доступ только к
-`Qwen3.8-27B-UD`; существующие (`owu`, `spk`, `rag`, `hm`) не трогать — иначе после возврата моделей они
+`Qwen3.8-27B`; существующие (`owu`, `spk`, `rag`, `hm`) не трогать — иначе после возврата моделей они
 получат `403 Not allowed to access model` (OWU с 11-02 живёт на своём ключе `owu-all`, `owu-spec` §7.2).
-Затем через `api.` этим ключом: `GET /v1/models` → `Qwen3.8-27B-UD`; `POST /v1/chat/completions`
+Затем через `api.` этим ключом: `GET /v1/models` → `Qwen3.8-27B`; `POST /v1/chat/completions`
 (`max_tokens: 800`, «17*23») → `391`, `reasoning_tokens > 0`; `draft acceptance` ≥ 0.55 в логах инстанса;
 скорость — два прогона §6, оба JSON сохранены, decode/prefill в допуске −10 %; needle — §6.
 
 **B6 — возврат целевых LLM** (обязательный шаг, только по команде «закончили», §8): `Stop`
-`Qwen3.8-27B-UD` (не удалять) → `nvidia-smi` < 300 MiB → `Start` по набору §8 → приёмка возврата. Плюс
+`Qwen3.8-27B` (не удалять) → `nvidia-smi` < 300 MiB → `Start` по набору §8 → приёмка возврата. Плюс
 `python3 scripts/k8s_health.py --brief` (код 0) — стенд после теста не деградировал. Без команды владельца
-BeeLlama остаётся `RUNNING`, а gemma/whisper — `Stopped`: это штатное состояние окна, не забытая уборка.
+BeeLlama остаётся `RUNNING`, а whisper — `Stopped`: это штатное состояние окна, не забытая уборка.
 
 **B7 — состояние «оставить как есть»:** backend зарегистрирован и `enabled`; модель существует,
 `replicas: 0` (0 VRAM); каталог модели и `~/beellama-dist`, `~/models/*.gguf` на месте; ключ `beellama-test`
 остаётся. Повторный прогон = новая команда владельца (§5) → B1 → `Start` → B5 → B6.
 
-## 8. Что именно возвращать (снято с живого API 2026-10-29)
+## 8. Что именно возвращать (снято с живого API 2026-10-29; резервный чат удалён 05.12.2026)
 
-| Поле | `gemma-4-12B` (id 1) | `whisper-turbo` (id 2) |
-|---|---|---|
-| backend / version | `vLLM` / `0.25.1` | `VoxBox` / `0.0.21` |
-| source / local_path | `local_path` / `/var/lib/gpustack/models/gemma-4-12B-it-qat-w4a16-ct` | `huggingface` (кэш `/var/lib/gpustack/models/faster-whisper-large-v3-turbo-int8`) |
-| backend_parameters | `--gpu-memory-utilization 0.63` (10-29 было 0.68 — правка живьём), `--enable-auto-tool-choice`, `--tool-call-parser gemma4`, `--max-model-len 8192` | — |
-| worker_selector | — | `{"worker-name":"k8s-04"}` |
-| gpu_selector | `{"gpu_ids":["k8s-04:cuda:0"],"gpus_per_replica":1}` | — |
-| categories / replicas | `llm` / 1 | `speech_to_text` / 1 |
-| access_policy | `authed` | `authed` |
+| Поле | `whisper-turbo` (id 2) |
+|---|---|
+| backend / version | `VoxBox` / `0.0.21` |
+| source / local_path | `huggingface` (кэш `/var/lib/gpustack/models/faster-whisper-large-v3-turbo-int8`) |
+| worker_selector | `{"worker-name":"k8s-04"}` |
+| categories / replicas | `speech_to_text` / 1 |
+| access_policy | `authed` |
 
 **Набор возврата (подтверждён владельцем 11-02):** `Qwen3Guard-Gen-4B` (id 5; vLLM 0.25.1, `huggingface`,
 `--gpu-memory-utilization 0.80 --max-model-len 32768 --max-num-seqs 4 --enforce-eager`, worker `k8s-04`,
-replicas 1 — третий резидент, появился после 10-29, ADR-0008) → `Start`; `gemma-4-12B` и `whisper-turbo`
-остаются `Stopped`, как до окна. Старая формулировка («gemma + whisper `RUNNING`, ≈14 900–15 100 MiB» —
-gemma 12632 + whisper 2296 + оверхед) применяется только если владелец явно её вернёт. `Stop`/`Start` поля не
-меняет — «пересоздавать» модели нельзя (правка конфига через API подхватывается только пересозданием инстанса).
+replicas 1 — ADR-0008) → `Start`; `whisper-turbo` остаётся `Stopped`, как до окна; резервный чат
+удалён 05.12.2026 — возвращать нечего. `Stop`/`Start` поля не меняет — «пересоздавать» модели нельзя
+(правка конфига через API подхватывается только пересозданием инстанса).
 
 ## 9. Риски
 
@@ -302,7 +300,7 @@ gemma 12632 + whisper 2296 + оверхед) применяется только
 | **R-B2** | Нет `libstdc++`/`libgomp`/`libcudart` в образе | всё в каталоге (`cuda-libs/`, `hostlibs/`) + `LD_LIBRARY_PATH`; гейт B2 ловит до GPUStack; fallback — §11 |
 | **R-B3** | shlex портит JSON-флаг | кавычки как в B3; симптом — `invalid chat template kwargs` / мгновенный `Exited` |
 | **R-B4** | Health-check 1 с при загрузке 40–90 с | GPUStack поллит до готовности; стартовое окно увеличить негде — временно снять `health_check_path` (без него custom backend всегда «готов») и проверять `/health` руками |
-| **R-B5** | Забыли B6 — gemma/whisper не вернулись | B6 обязателен, гейт по `nvidia-smi`, затем `k8s_health.py --brief` |
+| **R-B5** | Забыли B6 — whisper не вернулся | B6 обязателен, гейт по `nvidia-smi`, затем `k8s_health.py --brief` |
 | **R-B6** | Access Control сломал ключи демо | новый ключ `beellama-test`; `owu/spk/rag/her` не трогаем |
 | **R-B7** | Демо показывают во время теста | окно только без демо: чат/транскрибация на время теста недоступны |
 | **R-B8** | Hardlink «поедет» при обновлении BeeLlama | после апгрейда повторить B2-гейт (`--list-devices`) |
@@ -313,7 +311,7 @@ gemma 12632 + whisper 2296 + оверхед) применяется только
 
 - Менять флаги RUNBOOK §6 «на своё усмотрение» (особенно `-ctk/-ctv`, `--kv-tail-tokens`, `-fa on`, `-kvu`,
   `--spec-draft-n-max`): тест существует, чтобы сравнить с `bench-results.json`.
-- Удалять/«пересоздавать» `gemma-4-12B` и `whisper-turbo` вместо `Stop`/`Start`, править их
+- Удалять/«пересоздавать» `whisper-turbo` вместо `Stop`/`Start`, править его
   `backend_parameters`, трогать ключи демо.
 - Удалять `~/beellama-dist`, `~/models/*.gguf`, `/var/lib/gpustack/models/beellama-qwen38` после теста.
 - Править `gitops/infra-apps/gpustack/values-gpustack.yaml`, `gpustack-spec.md`, ADR: путь тестовый, в

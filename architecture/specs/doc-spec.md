@@ -65,7 +65,7 @@ skopeo inspect --raw docker://quay.io/docling-project/docling-serve-cpu:v1.39.0 
 | MCP в образе | docs/mcp.md в апстриме: MCP с v1.1.0, исполняемый `docling-mcp-server`, флаги `--transport streamable-http --port <p> --host <h>`, эндпоинт `/mcp`; зависимость — extra `docling-mcp>=1.0.0`. **Наличие бинаря именно в `-cpu`-варианте проверяется в D2** (`which docling-mcp-server`) |
 | MCP-режимы | `DOCLING_MCP_CONVERSION_MODE=remote` + `DOCLING_MCP_SERVICE_URL` (тонкий адаптер) либо `local` (свои модели); `DOCLING_MCP_FALLBACK_TO_LOCAL=false` по умолчанию |
 | Чарт | официального нет (`docling-project/docling-serve-chart` → 404), есть `docs/deploy-examples/*.yaml`; сторонний `upstreamyard/docling-serve` — только референс |
-| GPU | 5070 Ti: 14 943 из 16 311 MiB занято (чат + ASR) — GPU этому сервису не выделяем |
+| GPU | 5070 Ti занята моделями кейсов (страж `4B` ≈12,7 GiB; в кейсе 03 — страж `0.6B` + ASR ≈3,7 GiB) — GPU этому сервису не выделяем |
 
 ## 3. Секреты
 

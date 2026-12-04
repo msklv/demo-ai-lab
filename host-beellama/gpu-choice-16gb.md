@@ -159,7 +159,7 @@ MacBook Pro, **M4 Max (40-ядерный GPU), 48 ГБ unified, ПСП 546 ГБ/
 
 | | RTX 5060 Ti 16GB (стенд BeeLlama) | MacBook Pro M4 Max 48GB (Hermes) |
 |---|---|---|
-| target | [`Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf`](https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF) — 11.29 GiB | [`unsloth/Qwen3.8-27B-GGUF`](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF) → `Qwen3.8-27B-UD-Q4_K_M.gguf` — 15.33 GiB |
+| target | [`Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf`](https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF) — 11.29 GiB | [`unsloth/Qwen3.8-27B-GGUF`](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF) → `Qwen3.8-27B-Q4_K_M.gguf` — 15.33 GiB |
 | спекуляция | встроенный **MTP** (слой `nextn` в том же файле) | внешний драфтер [`z-lab/Qwen3.8-27B-DFlash2-GGUF`](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2-GGUF) → `…-DFlash2-Q4_K_M.gguf` — 1.07 GiB, блок-диффузия 8 токенов |
 | vision | [`mmproj-Qwen3.8-27B-BF16.gguf`](https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF) 0.87 GiB | [`mmproj-BF16.gguf`](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF) 0.87 GiB |
 | KV | **KVarN 4-bit** (`kvarn4`) | `q8_0` |

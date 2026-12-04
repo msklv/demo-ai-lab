@@ -19,7 +19,7 @@
 
 Приёмка (всё обязательно):
 - [ ] `curl -s localhost:8081/health` → `{"status":"ok"}`
-- [ ] `/v1/models` отдаёт alias `Qwen3.8-27B-UD`
+- [ ] `/v1/models` отдаёт alias `Qwen3.8-27B`
 - [ ] chat completion с `max_tokens: 800` возвращает непустой `content`
 - [ ] в логе сервера `draft acceptance` ≥ 0.60 (MTP работает)
 - [ ] `nvidia-smi`: ~15.1–15.6 GB VRAM занято, сервер не вылетает
@@ -145,7 +145,7 @@ export LD_LIBRARY_PATH=/root/beellama-dist/cuda-libs
 cd /root/beellama-dist/v0.4.8
 ./llama-server \
   -m /models/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf \
-  --alias "Qwen3.8-27B-UD" \
+  --alias "Qwen3.8-27B" \
   --spec-type draft-mtp \
   --spec-draft-n-max 3 \
   -ngl 99 \
@@ -181,10 +181,10 @@ cd /root/beellama-dist/v0.4.8
 # 1. health (поллить до 180 с)
 curl -s localhost:8081/health
 # 2. alias
-curl -s localhost:8081/v1/models | grep -o '"Qwen3.8-27B-UD"'
+curl -s localhost:8081/v1/models | grep -o '"Qwen3.8-27B"'
 # 3. completion (max_tokens НЕ меньше 300 — reasoning съедает короткий бюджет целиком)
 curl -s localhost:8081/v1/chat/completions -H "Content-Type: application/json" -d '{
- "model":"Qwen3.8-27B-UD","max_tokens":800,
+ "model":"Qwen3.8-27B","max_tokens":800,
  "messages":[{"role":"user","content":"Сколько будет 17*23? В финале только число."}]}'
 # ожидаем 403 в content; usage.completion_tokens_details.reasoning_tokens > 0
 # 4. MTP

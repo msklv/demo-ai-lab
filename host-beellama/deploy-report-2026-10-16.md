@@ -5,7 +5,7 @@
 
 ## Итог
 **Стабильно работает при -c 128000 — подбирать вниз не пришлось.**
-Сервер: `http://localhost:8081` (alias `Qwen3.8-27B-UD`), toolbox `rtx-beellama`,
+Сервер: `http://localhost:8081` (alias `Qwen3.8-27B`), toolbox `rtx-beellama`,
 BeeLlama v0.4.8 (CUDA 13.3 prebuilt, sm_120), модель IQ3_S-mtp.
 
 ## Что было сделано
@@ -112,7 +112,7 @@ LD_LIBRARY_PATH=~/beellama-dist/cuda-libs bash ~/beellama-dist/start_beellama_50
 
 ## Приёмка (RUNBOOK, секция 0)
 - [x] `curl localhost:8081/health` → `{"status":"ok"}`
-- [x] `/v1/models` → alias `Qwen3.8-27B-UD`
+- [x] `/v1/models` → alias `Qwen3.8-27B`
 - [x] chat completion `max_tokens: 800` → непустой content (`391`, reasoning_tokens 80)
 - [~] `draft acceptance` ≥ 0.60 — **среднее по запросам 0.63, порог держит; по токенам 0.56**:
       длинная свободная проза при `--temp 1.0` даёт 0.47–0.57, короткие/структурные ответы 0.74–0.84.

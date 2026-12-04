@@ -38,10 +38,15 @@ data:
     hermes config set providers.gpustack.base_url http://gpustack-server-cluster-ip.gpustack.svc:30080/v1
     hermes config set providers.gpustack.api_key '${HER_GPUSTACK_KEY}'
     hermes config set providers.gpustack.request_timeout_seconds 900
-    hermes config set model.aliases.local27b.model Qwen3.8-27B-UD
+    hermes config set model.aliases.local27b.model Qwen3.8-27B
     hermes config set model.aliases.local27b.provider gpustack
     hermes config set model.aliases.local27b.base_url http://gpustack-server-cluster-ip.gpustack.svc:30080/v1
     hermes config set model.aliases.local27b.key_env HER_GPUSTACK_KEY
+    # --- третья модель: Qwen4-35B-A3B Compact на движке Strata (вариант Б кейса 01, cases/01-small-model-one-card.md)
+    hermes config set model.aliases.local35b.model Qwen4-35B-A3B-Compact
+    hermes config set model.aliases.local35b.provider gpustack
+    hermes config set model.aliases.local35b.base_url http://gpustack-server-cluster-ip.gpustack.svc:30080/v1
+    hermes config set model.aliases.local35b.key_env HER_GPUSTACK_KEY
     # --- выбор моделей в панели: два провайдера по одной модели (решение владельца 2026-11-30).
     # Остальной каталог провайдеров Hermes (50 записей: openrouter, anthropic, gemini…) скрыт, чтобы
     # гость на демо не выбирал модель, которой на стенде нет; список — `model_catalog.excluded_providers`.
@@ -53,7 +58,7 @@ data:
     hermes config set model_catalog.providers.gpustack.url http://model-catalog.llm.svc.cluster.local:8080/hermes-catalog.json
     hermes config set providers.llm-svc.models '["deepseek-flash"]'
     hermes config set providers.llm-svc.discover_models false
-    hermes config set providers.gpustack.models '["Qwen3.8-27B-UD"]'
+    hermes config set providers.gpustack.models '["Qwen3.8-27B","Qwen4-35B-A3B-Compact"]'
     hermes config set providers.gpustack.discover_models false
     # --- MCP-инструменты стенда ---
     hermes config set mcp_servers.yandex-search.url http://yandex-search.ysrch.svc.cluster.local:8766/mcp

@@ -1,11 +1,13 @@
 # ADR-0005: MCP на стенде — официальный реестр и Higress вместе
 
 - Дата: 2026-10-24
-- Статус: **Accepted** (решение владельца 2026-10-24: «сравни реестр с Higress, итог — совместное
-  использование»).
-- Ревизия 2026-10-24 (2): **решение изменено владельцем — `modelcontextprotocol/registry` ставим и
-  используем на демо**; первоначальная редакция («реестр не ставим, только Higress») отменена.
-  Развёртывание — `architecture/specs/mcp-registry-spec.md`, адрес — `mcp.demo-ai-lab.ru`.
+- Статус: **Accepted** (владелец 2026-10-24: «сравни реестр с Higress, итог — совместное использование»)
+
+## Ревизии
+
+| Дата | Что изменилось |
+|---|---|
+| 2026-10-24 (2) | **решение изменено владельцем — `modelcontextprotocol/registry` ставим и используем на демо**; первоначальная редакция («реестр не ставим, только Higress») отменена. Развёртывание — `mcp-registry-spec`, адрес — `mcp.demo-ai-lab.ru` |
 
 ## Контекст
 
@@ -21,9 +23,8 @@ Open WebUI) должны быть доступны как MCP-инструмен
   Pulumi (GCP staging/prod), k8s-манифестов нет — пишем свои.
 - **Публикация:** проверка владения неймспейсом — GitHub OAuth, GitHub OIDC (из GH Actions),
   DNS-верификация домена, HTTP-верификация; выдача JWT (Ed25519 seed, `MCP_REGISTRY_JWT_PRIVATE_KEY`).
-- **OIDC:** есть, но как **админский/привилегированный** вход (`MCP_REGISTRY_OIDC_ENABLED`,
-  `..._OIDC_ISSUER`, `..._OIDC_CLIENT_ID`, `..._OIDC_EXTRA_CLAIMS`, `..._OIDC_EDIT_PERMISSIONS`,
-  `..._OIDC_PUBLISH_PERMISSIONS`): Keycloak'ом закрывается вход админа и права публикации, а
+- **OIDC:** есть, но как **админский/привилегированный** вход (`MCP_REGISTRY_OIDC_*` — issuer, client,
+  extra claims, edit/publish permissions): Keycloak'ом закрывается вход админа и права публикации, а
   **верификация неймспейса остаётся GitHub- или DNS/HTTP-based** — «выдать `io.github.*` через Keycloak» нельзя.
 - **Сиды:** `MCP_REGISTRY_SEED_FROM` — локальный файл или официальный реестр (зеркало);
   `ENABLE_REGISTRY_VALIDATION` валидирует записи.

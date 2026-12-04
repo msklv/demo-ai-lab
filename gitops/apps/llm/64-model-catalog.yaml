@@ -13,7 +13,7 @@
 #
 # Второй файл — `hermes-catalog.json`: манифест каталога Hermes (`model_catalog.providers.<name>.url`),
 # чтобы панель показывала ровно две модели двух провайдеров (`llm-svc` → `deepseek-flash`,
-# `gpustack` → `Qwen3.8-27B-UD`) и не зависела от live-списка GPUStack (там видны только запущенные
+# `gpustack` → `Qwen3.8-27B`) и не зависела от live-списка GPUStack (там видны только запущенные
 # модели, а 27B резидентной не держится — ADR-0007).
 apiVersion: v1
 kind: ConfigMap
@@ -39,7 +39,7 @@ data:
   hermes-catalog.json: |
     {"version":1,"providers":{
       "llm-svc":{"metadata":{"name":"llm-svc. (внешняя, DLP + страж)"},"models":[{"id":"deepseek-flash","description":"DeepSeek V4.1-Flash за шлюзом стенда"}]},
-      "gpustack":{"metadata":{"name":"GPUStack (локальная)"},"models":[{"id":"Qwen3.8-27B-UD","description":"27B на RTX 5070 Ti, кейс 01"}]}}}
+      "gpustack":{"metadata":{"name":"GPUStack (локальная)"},"models":[{"id":"Qwen3.8-27B","description":"27B на RTX 5070 Ti, кейс 01"},{"id":"Qwen4-35B-A3B-Compact","description":"35B-MoE (3B активных), движок Strata — вариант Б кейса 01"}]}}}
 ---
 apiVersion: apps/v1
 kind: Deployment

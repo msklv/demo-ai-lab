@@ -45,7 +45,7 @@
 
 | Модель | Назначение | Квант, размер | Где исполняется | VRAM | Кейс |
 |---|---|---|---|---|---|
-| `Qwen3.8-27B-UD` | чат, 128K контекста (needle PASS @97K) | GGUF IQ3_S + kvarn4, `…-IQ3_S-mtp.gguf` | 5070 Ti, бэкенд BeeLlama | 15.1–15.6 GiB, только эксклюзивно | 01 |
+| `Qwen3.8-27B` | чат, 128K контекста (needle PASS @97K) | GGUF IQ3_S + kvarn4, `…-IQ3_S-mtp.gguf` | 5070 Ti, бэкенд BeeLlama | 15.1–15.6 GiB, только эксклюзивно | 01 |
 | `Qwen3Guard-Gen-4B` | страж внешнего маршрута: `Safe/Controversial/Unsafe` | ctx 32768, `util 0.80`, внешний ID `guard` | 5070 Ti, vLLM CUDA | ≈12.7 GiB | 02, 05, 06 |
 | `Qwen3Guard-Gen-0.6B` | тот же страж под тем же ID, версия для ASR-кейса | внешний ID `guard` | 5070 Ti, vLLM CUDA | ≈1.4 GiB | 03 |
 | `openai/whisper-large-v3-turbo` | ASR для Speakr | BF16, 1.51 GiB, ctx 448, `util 0.15` | 5070 Ti, vLLM CUDA | ≈2.3 GiB | 03 |
@@ -53,7 +53,6 @@
 | `bge-m3` (fp16) | эмбеддинги RAG | fp16, 1.08 GiB | iGPU 780M, ROCm-раннер | пара ≈2.77 GiB GTT | 05 |
 | `bge-reranker-v2-m3` (fp16) | реранк выдачи | fp16, 1.08 GiB | iGPU 780M, ROCm-раннер | там же | 05 |
 | `Tongyi-MAI/Z-Image-Turbo` | генерация изображений | fp8, 32.9 GB FP32-весов на диске | 5070 Ti, vLLM-Omni | 12.4 GiB, пик 15.3 | 07 |
-| `google/gemma-4-12B-it-qat-w4a16-ct` | локальный чат вне программы — резерв, не участник | QAT W4A16, 9.59 GiB, `util 0.68`, ctx 8192 | 5070 Ti, vLLM CUDA | ≈12.6 GiB | резерв |
 | `Qwen3-TTS-12Hz-1.7B-Base` | синтез речи с клоном голоса по 3 с записи — основная модель 08 | 4.23 GiB, Apache-2.0, 10 языков | 5070 Ti, раннер каталога GPUStack | 11,66 GiB после синтеза | 08 |
 | `Fun-CosyVoice3-0.5B-2512` | вторая модель озвучки — сравнение двух систем на слух | ≈1–2 GiB, Apache-2.0 | 5070 Ti, раннер каталога GPUStack | 9,91 GiB после синтеза | 08 |
 

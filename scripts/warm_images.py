@@ -38,7 +38,7 @@ import uuid
 REQUIRED: dict[str, list[tuple[str, float, str]]] = {
     "k8s-04": [
         ("docker.io/gpustack/runner:cuda13.0-vllm0.25.1", 9.5,
-         "страж Qwen3Guard-Gen-4B/0.6B, gemma-4-12B (vLLM 0.25.1)"),
+         "страж Qwen3Guard-Gen-4B/0.6B (vLLM 0.25.1)"),
         ("docker.io/gpustack/runner:cuda13.0-vllm0.22.1", 9.9,
          "Z-Image-Turbo, vLLM-Omni (кейс 07)"),
         ("docker.io/gpustack/runner:cuda13.0-vllm0.22.1", 9.9,
@@ -46,7 +46,7 @@ REQUIRED: dict[str, list[tuple[str, float, str]]] = {
         ("docker.io/gpustack/runner:cuda12.8-voxbox0.0.21", 10.8,
          "whisper-turbo, VoxBox (кейс 03)"),
         ("nvidia/cuda:13.3.0-runtime-ubuntu24.04", 1.5,
-         "custom backend beellama-custom: Qwen3.8-27B-UD (кейс 01)"),
+         "custom backend beellama-custom: Qwen3.8-27B (кейс 01)"),
     ],
     "k8s-01": [
         ("docker.io/gpustack/runner:rocm7.2-vllm0.25.1", 11.8,

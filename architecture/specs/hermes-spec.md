@@ -11,7 +11,7 @@
 > приёмка сквозного вызова из пода агента. Egress `api.github.com` — 200 из пода (0.22 s, замер 24.11).
 > **Цель:** шаг 4 демо — агент, который работает на стенде «изнутри»: веб-панель за **SSO Keycloak**,
 > инструменты — **MCP-серверы стенда** (`doc.`, `ysrch.`), основная модель — **`deepseek-flash` через
-> `llm-svc.`** (внешний DeepSeek за шлюзом с DLP и стражем), вторая — **локальная `Qwen3.8-27B-UD`
+> `llm-svc.`** (внешний DeepSeek за шлюзом с DLP и стражем), вторая — **локальная `Qwen3.8-27B`
 > через `api.`** (GPUStack, кейс 01). Агент живёт в кластере и показывает: вход по SSO, вызов MCP-инструмента
 > стенда, ответ модели «снаружи» и ответ локальной 27B — без единого шага мимо шлюза.
 > **Внешнее имя:** `hm.demo-ai-lab.ru` — LAN через split-DNS на `.230`, снаружи — edge (ADR-0004).
@@ -43,7 +43,7 @@
 | Браузер: подключение внешнего | «только `/browser connect`, как в CLI» | Есть **постоянный** эндпоинт: `browser.cdp_url` в `config.yaml` или `BROWSER_CDP_URL` в окружении — с ним `browser_exec`/`browser_cdp`/`browser_dialog`/`browser_vault` работают с чужим браузером, а свой Chromium не поднимается. `/browser connect` — интерактивная команда CLI, гейтвеем не диспатчится (для пода не годится). Побочный эффект CDP-эндпоинта: включается guard приватных адресов (`security.allow_private_urls`) |
 | Браузер | «нужен Playwright/npm install» | **Playwright не нужен и в рантайме недоступен**: `browser_exec` поднимает свой Chromium, в официальном образе он уже внутри (`/etc/hermes/chromium-executable-path`). Рантайм-установки в `/opt/hermes` запрещены — «доустановить playwright» можно только сборкой своего образа |
 | Провайдеры | «только облачные из списка» | Есть `providers:` (словарь) с `base_url` + `api_key: "${VAR}"`, плюс `model.aliases.<имя>` с `key_env`. Любой OpenAI-совместимый эндпоинт подключается без плагинов |
-| Контекст | «любая модель» | Hermes **отказывается стартовать на модели с окном < 64 000 токенов**. `deepseek-flash` (128K) и `Qwen3.8-27B-UD` (128K) проходят; `gemma-4-12B` с `--max-model-len 4096` — нет |
+| Контекст | «любая модель» | Hermes **отказывается стартовать на модели с окном < 64 000 токенов**. `deepseek-flash` (128K) и `Qwen3.8-27B` (128K) проходят |
 
 ## 1. Что ставим и где (решения)
 
@@ -93,7 +93,7 @@ dig +short @192.168.10.1 hm.demo-ai-lab.ru  # 192.168.10.230 — имя уже �
 | `doc.` | `GET /health` → **200** | MCP-сервер доступен, авторизации нет (`doc-spec` §1) |
 | Образ | `v0.23.0`, amd64-манифест `sha256:0dd31821…`, 1,12 ГБ, запушен 2026-11-05 | предтяжка обязательна (H1): образ крупный, канал 4–6 МБ/с |
 | Keycloak | 26.8.1, `https://auth.demo-ai-lab.ru`, realm `dev`, роли `app-user`/`app-admin`/`agent-service`, клиенты `smoke-cli`/`gps`/`agent-runtime`/`mcp`; клиента `her` **нет** | клиент `hm` + роль `her-user` создаются в H6 и вносятся в сид `scripts/keycloak_seed.py` (ручные правки в UI не считаются) |
-| GPU-резиденты | на 5070 Ti: стражи `Qwen3Guard-Gen-4B` (внешний маршрут) **или** `Qwen3.8-27B-UD` (кейс 01) — не одновременно | `llm-svc.` и 27B **взаимоисключающие** (§6): в кейсе 01 внешний маршрут отдаёт `503` (страж снят, fail-closed) |
+| GPU-резиденты | на 5070 Ti: стражи `Qwen3Guard-Gen-4B` (внешний маршрут) **или** `Qwen3.8-27B` (кейс 01) — не одновременно | `llm-svc.` и 27B **взаимоисключающие** (§6): в кейсе 01 внешний маршрут отдаёт `503` (страж снят, fail-closed) |
 
 ## 3. Секреты
 
@@ -113,8 +113,9 @@ dig +short @192.168.10.1 hm.demo-ai-lab.ru  # 192.168.10.230 — имя уже �
   панель как OpenAI-клиент); ключ `svc_her_api_key` в `llm.local.md` → `llm_svc_key` в `hm.local.md`
   → `HER_LLM_SVC_KEY`. Раздельность измерена: в Valkey два ведра —
   `…:x-mse-consumer:llm-svc-bearer` (56 729 ток.) и `…:llm-svc-her-bearer` (52).
-- Ключ GPUStack — **свой** (`her-27b`), с доступом только к `Qwen3.8-27B-UD`: кейс 01 показывает
-  именно выдачу узкого ключа (case 01, шаг 7). Ключи `owu`/`spk`/`beellama-test` не трогаем.
+- Ключ GPUStack — **свой** (`her-27b`), с доступом ровно к двум локальным моделям: `Qwen3.8-27B`
+  и `Qwen4-35B-A3B-Compact` (вариант Б кейса 01). Узость ключа — то, что показывает шаг 7 кейса 01.
+  Ключи `owu`/`spk`/`beellama-test` не трогаем.
 - **GitHub PAT — только fine-grained и read-only.** `github_pat:` в `hm.local.md` → `HER_GITHUB_PAT`
   в Secret `her-secrets`; права: `Contents: Read`, `Issues: Read`, `Pull requests: Read`,
   `Metadata: Read` (автоматически) и только на нужные репозитории (`msklv/demo-ai-lab`).
@@ -239,7 +240,12 @@ model:
   api_mode: openai
   aliases:
     local27b:                               # /model local27b → локальная 27B
-      model: Qwen3.8-27B-UD
+      model: Qwen3.8-27B
+      provider: gpustack
+      base_url: https://api.demo-ai-lab.ru/v1
+      key_env: HER_GPUSTACK_KEY
+    local35b:                               # /model local35b → Qwen4-35B-A3B Compact (Strata, вариант Б кейса 01)
+      model: Qwen4-35B-A3B-Compact
       provider: gpustack
       base_url: https://api.demo-ai-lab.ru/v1
       key_env: HER_GPUSTACK_KEY
@@ -254,7 +260,7 @@ providers:                                  # ровно две модели д�
     base_url: https://api.demo-ai-lab.ru/v1
     api_key: "${HER_GPUSTACK_KEY}"
     request_timeout_seconds: 900            # decode ~81 tok/s (4K) / ~42 (128K), один слот
-    models: [Qwen3.8-27B-UD]
+    models: [Qwen3.8-27B, Qwen4-35B-A3B-Compact]
     discover_models: false                  # live-список GPUStack = только запущенные модели (27B не резидентна)
 model_catalog:                              # выбор модели в панели: 2 провайдера, остальное скрыто
   excluded_providers: [nous, openrouter, anthropic, gemini, openai-api, xai, deepseek, custom, ...]  # 50 слагов, полный список — в сиде `her-config`
@@ -322,9 +328,9 @@ curl -s https://auth.demo-ai-lab.ru/realms/dev/.well-known/openid-configuration 
 | Роль | Модель | Через что | Ограничения, которые надо знать на сцене |
 |---|---|---|---|
 | Основная | `deepseek-flash` (128K) | `llm-svc.` → `ai-proxy` → `api.deepseek.com`; DLP `ai-data-masking` + страж `ai-qwen-guard` (fail-closed), квота по `x-consumer = llm-svc-her` | при снятом стражее маршрут отдаёт **`503`** (кейс 01); тело запроса до 1 МиБ (`llm-proxy-spec` §2.1); DLP маскирует ПДн и восстанавливает их в ответе — на код/логи это не влияет, но тексты с телефонами/адресами приходят «звёздочками» в трейсе |
-| Локальная | `Qwen3.8-27B-UD` (ctx 128 000, BeeLlama custom backend) | `api.` → GPUStack, ключ `her-27b` | **один слот (`-np 1`)**, decode ~81 tok/s на 4K и ~42 на 128K, prefill ~850–1400 tok/s (замер 2026-11-09, RTX 5070 Ti, `gpustack-custom-backend-spec` §5–§6); карта эксклюзивна — любой сосед = OOM; при 128K контексте ход долгий — на сцене короткий вопрос, не needle |
+| Локальная | `Qwen3.8-27B` (ctx 128 000, BeeLlama custom backend); `Qwen4-35B-A3B-Compact` (ctx 131 072, Strata) | `api.` → GPUStack, ключ `her-27b` | **один слот (`-np 1`)**, decode ~81 tok/s на 4K и ~42 на 128K, prefill ~850–1400 tok/s (замер 2026-11-09, RTX 5070 Ti, `gpustack-custom-backend-spec` §5–§6); карта эксклюзивна — любой сосед = OOM; при 128K контексте ход долгий — на сцене короткий вопрос, не needle |
 | Сжатие/заголовки | `deepseek-flash` | `llm-svc.` | дешёвая и быстрая; на 27B aux не вешаем — займёт единственный слот |
-| Fallback | **не настраиваем автоматический** | — | 27B и `llm-svc.` несовместимы по времени жизни (кейс 01 снимает стража, 27B занимает карту). Автопереключение дало бы «случайно другую модель» на глазах у зала; переключение — вручную `/model local27b` |
+| Fallback | **не настраиваем автоматический** | — | локальная модель и `llm-svc.` несовместимы по времени жизни (кейс 01 снимает стража, локальная занимает карту). Автопереключение дало бы «случайно другую модель» на глазах у зала; переключение — вручную `/model local27b` или `/model local35b` |
 
 В панели — только эти две модели: остальной каталог провайдеров скрыт, состав и ключи — `§4.4`.
 
@@ -621,11 +627,11 @@ kubectl -n her exec deploy/hermes -- hermes chat -q "ответь одним с�
 kubectl -n her exec deploy/hermes -- hermes doctor          # конфиг и зависимости; какие ключи model/provider резолвились
 kubectl -n her exec deploy/hermes -- hermes config          # показать действующий config.yaml (подкоманда — по `hermes config --help`)
 kubectl -n her exec deploy/hermes -- printenv HER_LLM_SVC_KEY | wc -c   # ключ доехал в окружение пода (длина, не значение)
-# локальная 27B (после поднятия Qwen3.8-27B-UD по кейсу 01): тот же GET к https://api.demo-ai-lab.ru/v1 с ключом HER_GPUSTACK_KEY
+# локальная 27B (после поднятия Qwen3.8-27B по кейсу 01): тот же GET к https://api.demo-ai-lab.ru/v1 с ключом HER_GPUSTACK_KEY
 ```
 
 **Приёмка:** непустой ответ на `chat -q` (внешняя), `deepseek-flash` в списке моделей llm-svc,
-`Qwen3.8-27B-UD` — в списке GPUStack; `/model local27b` в сессии даёт ответ локальной.
+`Qwen3.8-27B` — в списке GPUStack; `/model local27b` в сессии даёт ответ локальной.
 
 ### H4 — MCP
 
@@ -801,7 +807,7 @@ PAT не встречается в логах подов `hermes`/`github-mcp`; 
 | 14 | Технические пути `hm.` (2026-11-25) | `/api/status` и `/api/health` отвечают без входа: первый отдаёт `install_id`, `version`, `config_version`, профили, RSS/диск, `boot_id`; второй — `version` и commit. Это вендорные probe-эндпоинты («answers unauthenticated and reports `auth_required`/`auth_providers`»), ручки «закрыть» в приложении нет. В это же время `env_health.py` использовал `/api/status` как сквозную пробу, а Kuvasz — как HTTP-монитор: оба гейта закрепляли утечку, а `k8s_health.py` не видел её вовсе | сняты на шлюзе: `WasmPlugin her-status-block` (`gitops/apps/her/45-block-status.yaml`, плагин `request-block` — `scripts/infra_wasm_plugins.sh`) с `block_exact_urls` → `404` в скоупе `hm.`; Kuvasz переведён на `/login`, сквозная проба `env_health` — тоже `/login` + негативная проверка `404` обоих путей, в `k8s_health` добавлен чек «Технические пути снаружи». Пробы пода (`:9119/api/status`) не задеты. Почему не `ip-restriction`: во внешнем запросе Higress видит `x_forwarded_for` = адрес SSH-hop'а (`10.0.0.59`), поэтому allowlist `10/8` + `192.168.10/24` пропускает интернет — замерено в тот же день на `auth.`/admin (см. отдельный пункт по Keycloak) |
 | 15 | Публичность `hm.` (2026-11-30) | решение владельца: панель **работает снаружи**, LAN-гейт на хост не навешивается | §1 «Публичность», H7, Q-H1 закрыт |
 | 17 | Basic auth снят (2026-11-30) | из Secret `her-secrets` убраны `HERMES_DASHBOARD_BASIC_AUTH_*`, `scripts/her_secrets.sh` их больше не пишет. `/api/status` → `auth_providers: ["self-hosted"]`, `/login` — только SSO, редирект на Keycloak уже с `code_challenge`, S256. Вход проверен скриптовым циклом `user-test` (callback → панель 200) | единственный вход — Keycloak; break-glass — `kubectl exec` + CLI в поде (§1). «переходный basic-auth» из §13 п.6 закрыт |
-| 16 | Выбор модели в панели (2026-11-30) | было 52 провайдера в пикере, у `llm-svc` — две модели (вторая запрещена на стенде); стало **2 провайдера × 1 модель**: `llm-svc` → `deepseek-flash`, `gpustack` → `Qwen3.8-27B-UD` | §4.4 (контракт конфигурации), `gitops/apps/llm/64-model-catalog.yaml` (статический каталог `/v1/models`) |
+| 16 | Выбор модели в панели (2026-11-30) | было 52 провайдера в пикере, у `llm-svc` — две модели (вторая запрещена на стенде); стало **2 провайдера × 1 модель**: `llm-svc` → `deepseek-flash`, `gpustack` → `Qwen3.8-27B` | §4.4 (контракт конфигурации), `gitops/apps/llm/64-model-catalog.yaml` (статический каталог `/v1/models`) |
 | 18 | Бэкап снят с требований (2026-12-01) | решение владельца: на демо-стенде бэкапы не делаются — ни снапшоты томов, ни `hermes backup`; в H9 остались монитор и регистрация | §8 (строка «Бэкап» → «нет»), §10 — вместо «Бэкап»/«Восстановление» строка «Потеря тома», R-H3; H9 переименована |
 | 19 | MCP Kuvasz — заготовка (2026-12-01) | `KUVASZ_MCP_TOKEN` в `her-secrets` (ключ `kuvasz_mcp_key` из `hm.local.md`, пишет `scripts/her_secrets.sh`), в `config.yaml` — `mcp_servers.kuvasz` с in-cluster адресом и `enabled: false`; `hermes mcp list` показывает `kuvasz … disabled` | адрес внутренний (`kuvasz.monitoring.svc:8080/mcp`), потому что внешний `mon./mcp` режет `mcp-cluster-only`; проба `tools/list` из пода — `200`. Включение — `enabled: true` + рестарт |
 
@@ -812,7 +818,7 @@ PAT не встречается в логах подов `hermes`/`github-mcp`; 
 
 - Модели и внешний маршрут: `architecture/specs/llm-proxy-spec.md` (P\*), `adr/adr-0008-external-llm-deepseek-proxy.md`,
   `adr/adr-0006-guardrail-higress-qwen3guard.md`.
-- Локальная 27B: `architecture/specs/gpustack-custom-backend-spec.md` (B\*), `cases/01-27b-one-card.md`.
+- Локальная 27B: `architecture/specs/gpustack-custom-backend-spec.md` (B\*), `cases/01-small-model-one-card.md`.
 - SSO: `architecture/specs/keycloak-spec.md` (K\*); адреса и клиенты — `architecture/endpoints.md`.
 - MCP стенда: `architecture/specs/doc-spec.md` (D\*), `architecture/specs/ysearch-spec.md` (Y\*),
   `architecture/specs/mcp-registry-spec.md` (M\*), `adr/adr-0005-*`, `adr/adr-0009-monitoring-kuvasz.md`;

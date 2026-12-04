@@ -4,7 +4,7 @@
 > (`dsh.` за SSO-гейтом, свой TLS, **официальный `dsh-mcp-manager`** на 5 серверов, стартовые скиллы);
 > **W4 закрыт только на локальном маршруте** (внешний `deepseek-flash` ждёт поднятого стража), W8 не начат.
 > **Цель:** шаг 4 демо, второй агентский рантайм (ADR-0012) — агент-харнесс с песочницей и плагинами:
-> вход через **SSO Keycloak** гейтом на шлюзе, две модели (локальная `Qwen3.8-27B-UD` через `api.` и
+> вход через **SSO Keycloak** гейтом на шлюзе, две модели (локальная `Qwen3.8-27B` через `api.` и
 > внешняя `deepseek-flash` через `llm-svc.` — DLP + страж fail-closed), инструменты — **MCP-серверы стенда**,
 > доступ к **каталогу MCP** (`mcp.`) и **каталогу скиллов** (GitHub-репо, ADR-0010).
 > **Внешнее имя:** `dsh.demo-ai-lab.ru` — Ingress Higress, TLS `letsencrypt-http01` (как `hm.`/`spk.`).
@@ -49,7 +49,7 @@
 | SSO | **`oauth2-proxy` перед dsh**: Keycloak realm `dev`, клиент **`dsh`** (confidential), redirect `https://dsh.demo-ai-lab.ru/oauth2/callback`; upstream `http://dsh.dsh.svc:3080/` + второй `http://dsh.dsh.svc:4181/launch/` | у dsh нет OIDC (§0); в Higress из OIDC-login нет ничего (установлены только `jwt-auth`, `key-auth`, `opa`, `ip-restriction`, ai-\* — 17.11), поэтому гейт делает прокси, а не шлюз |
 | Вход для человека | `https://dsh.demo-ai-lab.ru/launch` — страница-редирект на launch-URL текущего пода (§5.1) | launch-token печатается только в лог процесса и меняется при каждом старте; без страницы каждый гость лезет в `kubectl logs` |
 | Публичность | снаружи сразу за SSO-гейтом (W7 принят 23.11); LAN-гейт `lan-only-ui` — **отдельной правкой после приёмки** | правило E6/ADR-0004: сначала LAN, потом край; исключение сделано сознательно — иначе выпуск/продление серта требует окна с исключением хоста из обоих `lan-only-ui*` |
-| Модели | локальная **`Qwen3.8-27B-UD`** через `api.`; внешняя **`deepseek-flash`** через `llm-svc.` (DLP + страж fail-closed) | §4 |
+| Модели | локальная **`Qwen3.8-27B`** через `api.`; внешняя **`deepseek-flash`** через `llm-svc.` (DLP + страж fail-closed) | §4 |
 | MCP | **официальный `@deepseek-ai/dsh-mcp-manager`** (строка профиля `web` с 0.2.2-rc.5): по инстансу `dsh-mcp-client` на сервер, статус/`restart`/`probe`, правка из Settings; набор — `config.servers` оверлея; серверы — `doc.`, `ysrch.`, `mon.`, `github`, `firecrawl`, `rag.` (после деплоя) | §6; набор инструментов общий с Hermes (ADR-0012) |
 | Плагины | сверх бандла — `dsh-hooks-codex` (+`hook-protocol`), `dsh-tool-todo`, `dsh-tool-workflow` включены; `dsh-webhook`/`dsh-webhook-github` доставлены выключенными | §6.1; версии прибиты к рантайму (peer-строгие) |
 | Каталоги | **каталог MCP** — чтение `https://mcp.demo-ai-lab.ru/v0/servers`; **каталог скиллов** — GitHub-репо `msklv/skills-demo-ai-lab` по пину коммита | ADR-0005 (каталог), ADR-0010 (скиллы = отдельный репозиторий) |
@@ -63,7 +63,7 @@
 | Node-версия | `engines >= 24.9.0` | `node --version` в образе ≥ 24.9 |
 | Keycloak | клиент `dsh` **заведён 23.11** (confidential, redirect `/oauth2/callback`), секрет — в `keycloak-clients.local.md` | `scripts/keycloak_seed.py`, §5 |
 | Внешняя модель | `llm-svc.` работает со статическим ключом; страж fail-closed | `POST /v1/chat/completions` → 200; без стража → `503 guard unavailable` |
-| Локальная модель | `Qwen3.8-27B-UD` в GPUStack, резидентной не держим (ADR-0007) | в кейсе 06 карта занята стражем `Qwen3Guard-Gen-4B` ≈12,7 GiB → 27B только когда карта свободна |
+| Локальная модель | `Qwen3.8-27B` в GPUStack, резидентной не держим (ADR-0007) | в кейсе 06 карта занята стражем `Qwen3Guard-Gen-4B` ≈12,7 GiB → 27B только когда карта свободна |
 | MCP-серверы | `doc.`, `ysrch.`, `mon.` живы; `github` — в оверлее (24.11), работает при заданном `GITHUB_PAT`; `rag.` — после `rag-spec` R1–R8 | вызов `initialize` по in-cluster DNS из пода `dsh` |
 | Каталог скиллов | репозиторий `msklv/skills-demo-ai-lab` опубликован (ADR-0010) | `git ls-remote` + фиксация коммита в `values` |
 | Узел 05 | 30,5 GiB allocatable, занято Firecrawl ≈5 GiB + Kuvasz/Postgres ≈1 GiB + RAGFlow (по `rag-spec`) | `kubectl describe node k8s-05` |
@@ -74,7 +74,7 @@
 |---|---|
 | `dsh-client-secret` (`keycloak-clients.local.md`) | Secret `dsh-oidc` → `OAUTH2_PROXY_CLIENT_SECRET` |
 | `cookie_secret` (`dsh.local.md`) | Secret `dsh-oidc` → `OAUTH2_PROXY_COOKIE_SECRET`. **32 символа ASCII**: oauth2-proxy принимает только 16/24/32 байта, `openssl rand -base64 32` даёт 44 и роняет прокси (`cookie_secret must be 16, 24, or 32 bytes`, проверено W1) |
-| `gpustack_key` (`dsh.local.md`) | Secret `dsh-models` → `GPUSTACK_API_KEY`; ключ GPUStack `dsh` с `allowed_model_names: [Qwen3.8-27B-UD]` |
+| `gpustack_key` (`dsh.local.md`) | Secret `dsh-models` → `GPUSTACK_API_KEY`; ключ GPUStack `dsh` с `allowed_model_names: [Qwen3.8-27B, Qwen4-35B-A3B-Compact]` |
 | `svc_api_key` (`llm.local.md`) | Secret `dsh-models` → `LLM_SVC_API_KEY` (статический ключ стенда, общий) |
 | `admin-mcp-api-key` (`kuvasz.local.md`) | Secret `dsh-mcp` → `KUVASZ_MCP_KEY` (`X-API-KEY` для `mon./mcp`) |
 | `github-pat` (если включён `github-mcp`) | Secret `dsh-mcp` |
@@ -99,7 +99,7 @@
         apiKeyEnv: GPUSTACK_API_KEY
         api: openai-completions
         baseURL: https://api.demo-ai-lab.ru/v1
-        models: [{id: Qwen3.8-27B-UD, contextWindow: 131072}]
+        models: [{id: Qwen3.8-27B, contextWindow: 131072}]
       llm-svc:                    # внешняя модель: DLP + страж fail-closed + лимиты
         displayName: llm-svc. (внешняя, DLP + страж)
         apiKeyEnv: LLM_SVC_API_KEY
@@ -116,7 +116,7 @@
 | Роль | Модель | Маршрут | Ограничение |
 |---|---|---|---|
 | Дефолт | `deepseek-flash` (128K) | `llm-svc.` | страж `Qwen3Guard-Gen-4B` (≈12,7 GiB на 5070 Ti) должен быть поднят, иначе `503` |
-| Локальная | `Qwen3.8-27B-UD` (128K) | `api.` / GPUStack | резидентной нет (ADR-0007): доступна, когда карта не занята стражем/генерацией |
+| Локальная | `Qwen3.8-27B` (128K) | `api.` / GPUStack | резидентной нет (ADR-0007): доступна, когда карта не занята стражем/генерацией |
 
 ## 5. SSO-гейт
 
@@ -276,7 +276,7 @@ L7-путями, инвариантом каталога и проверками
 | **W1** | `scripts/dsh_secrets.sh`, каталог `gitops/apps/dsh/`, образ собран и запушен, пин по дигесту | ✅ Secret'ы на месте; `ghcr.io/msklv/dsh@sha256:d02f4571…d7f5` в манифесте; анонимный pull проходит (пакет public) |
 | **W2** | PVC, ConfigMap (`overlay.yml` вместо `settings.yaml`), под + сайдкар | ✅ `dsh 2/2 Running` на k8s-05; лог: `listening on <pod IP>:3080` + напечатанный URL; `/launch` публикует страницу |
 | **W3** | web за прокси без SSO (внутренняя проверка) | ✅ из пода: `/` с cookie → 200 `text/html`, 40 102 байта. `port-forward` **не работает** — слушатель на адресе пода, не на loopback: проверка идёт `kubectl exec … curl -H 'Host: dsh.demo-ai-lab.ru' http://<podIP>:3080/` |
-| **W4** | модели (§4) | ✅ локальная: `--profile headless --patch overlay-local.yml` → ответ `работает` от `Qwen3.8-27B-UD`. ⏳ внешняя: `POST` доходит до `llm-svc.` и падает `503 guard unavailable` — поднять `Qwen3Guard-Gen-4B` (с 27B на одной карте не сядет) |
+| **W4** | модели (§4) | ✅ локальная: `--profile headless --patch overlay-local.yml` → ответ `работает` от `Qwen3.8-27B`. ⏳ внешняя: `POST` доходит до `llm-svc.` и падает `503 guard unavailable` — поднять `Qwen3Guard-Gen-4B` (с 27B на одной карте не сядет) |
 | **W5** | MCP (§6) | ✅ `initialize` → 200 у `docling`, `yandex_search`, `kuvasz` (с `X-API-KEY`); инструменты видны модели как `mcp__<server>__<tool>` |
 | **W6** | каталоги | ✅ `/opt/data/skills`: `pdf`, `xlsx`, `systematic-debugging`, `test-driven-development` (пин `2007447…`); каталог MCP (4 записи) читается по `mcp.` |
 | **W7** | SSO-гейт, `/launch` и TLS | ✅ `GET /` и `/launch` → 302 на `auth.demo-ai-lab.ru`; скриптовый вход `user-test`: callback → `/launch` 200 → `/?token` 303 → `/` 200; `Certificate` Ready (`CN=dsh.demo-ai-lab.ru`, LE, до 21.02.2027) |
@@ -320,4 +320,4 @@ L7-путями, инвариантом каталога и проверками
 |---|---|---|
 | v1.2 | 2026-11-24 | рантайм поднят до **`0.2.2-rc.5`** (образ `ghcr.io/msklv/dsh:v0.2.2-rc.5`): в этой версии профиль `web` монтирует **официальный `@deepseek-ai/dsh-mcp-manager`**, поэтому пять строк `dsh-mcp-client` заменены одной строкой `mcp-manager` + `config.servers` (источник истины остаётся git, Settings правит сессию); добавлен сервер `firecrawl` (ns `fc`); в каталоге MCP 6 записей |
 | v1.1 | 2026-11-23 | **развёрнуто на стенде** (W1–W3, W5–W7): образ собран и запушен по дигесту (пакет ghcr переведён в public), ns/PVC/ConfigMap/Secret'ы/`oauth2-proxy`/Ingress + серт `CN=dsh.demo-ai-lab.ru` до 21.02.2027; конфиг переведён с `settings.yaml` на `--patch`-оверлей (в 0.2.2 `settings.yaml` — legacy), MCP-мост — один entry на сервер, слушатель `--host $(POD_IP)`; добавлен вход `/launch` (обёртка + сайдкар за тем же SSO, §5.1); локальный маршрут модели проверен ответом, внешний ждёт страж; закрыты Q-W1/Q-W3, добавлены R-W7/R-W8 |
-| v1.0 | 2026-11-17 | спека создана: свой образ `ghcr.io/msklv/dsh:v0.2.2-rc.1` (node 24, пин по дигесту), один под + PVC `/opt/data`, SSO-гейт `oauth2-proxy` (Keycloak, клиент `dsh`), две модели (`Qwen3.8-27B-UD` через `api.`, `deepseek-flash` через `llm-svc.` со стражем и DLP), мост `@deepseek-ai/dsh-mcp-client` на 5 MCP-серверов, каталог MCP и каталог скиллов (GitHub-репо, пин коммита), песочница `workspace-write`, размещение — k8s-05 |
+| v1.0 | 2026-11-17 | спека создана: свой образ `ghcr.io/msklv/dsh:v0.2.2-rc.1` (node 24, пин по дигесту), один под + PVC `/opt/data`, SSO-гейт `oauth2-proxy` (Keycloak, клиент `dsh`), две модели (`Qwen3.8-27B` через `api.`, `deepseek-flash` через `llm-svc.` со стражем и DLP), мост `@deepseek-ai/dsh-mcp-client` на 5 MCP-серверов, каталог MCP и каталог скиллов (GitHub-репо, пин коммита), песочница `workspace-write`, размещение — k8s-05 |

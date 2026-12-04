@@ -34,7 +34,7 @@ if [ "${1:-}" = "--init" ]; then
   fi
   sc_seal "$SRC"
   echo "$SRC: значения на месте (0600). Значения не печатались." >&2
-  echo "осталось: gpustack_key — POST /v2/api-keys под admin, allowed_model_names: [Qwen3.8-27B-UD]" >&2
+  echo "осталось: gpustack_key — POST /v2/api-keys под admin, allowed_model_names: [Qwen3.8-27B]" >&2
   exit 0
 fi
 

@@ -8,7 +8,7 @@
 > **Цель:** шаг 2 демо — RAGFlow (`rag.demo-ai-lab.ru`) как база знаний стенда: индексация документов
 > **внутри** контура (векторный поиск и объекты — внутри RAGFlow, отдельных Qdrant/S3 нет — решение
 > владельца 2026-11-17), эмбеддинги и реранк — **только наши** модели на 780M, генерация — локальная
-> `Qwen3.8-27B-UD` через `api.` и внешняя `deepseek-flash` через `llm-svc.` (DLP + страж fail-closed),
+> `Qwen3.8-27B` через `api.` и внешняя `deepseek-flash` через `llm-svc.` (DLP + страж fail-closed),
 > инструменты агентам — встроенный MCP.
 > **Внешнее имя:** `rag.demo-ai-lab.ru` — Ingress Higress, TLS `letsencrypt-http01` (как `hm.`/`spk.`);
 > до приёмки входа — LAN-only (`lan-only-ui`).
@@ -71,9 +71,9 @@ MinIO `pgsty/silo`, **Kvrocks** 2.16.0 и NATS 2.14.2 (это Go-стек RAGFlo
 | Что | Состояние | Проверка |
 |---|---|---|
 | Модели эмбеддинга/реранка | `bge-m3` (dim 1024) и `bge-reranker-v2-m3` — модели GPUStack на 780M k8s-01, `running` с 2026-11-03 | `POST https://api.demo-ai-lab.ru/v1/embeddings` и `/v1/rerank` из пода → 200 |
-| Ключ GPUStack `rag` | **не выдан** | UI GPUStack → `API Keys`, allowed-models: `bge-m3`, `bge-reranker-v2-m3`, `Qwen3.8-27B-UD` |
+| Ключ GPUStack `rag` | **не выдан** | UI GPUStack → `API Keys`, allowed-models: `bge-m3`, `bge-reranker-v2-m3`, `Qwen3.8-27B` |
 | Внешняя модель | `llm-svc.` работает (статический ключ, DLP + страж fail-closed) | `POST /v1/chat/completions` → 200; без стража → `503 guard unavailable` |
-| Локальная LLM | `Qwen3.8-27B-UD` — модель GPUStack, **резидентно не стоит** (набор переключается по кейсам, ADR-0007) | в кейсе 05 карта занята стражем `Qwen3Guard-Gen-4B` ≈12,7 GiB → 27B одновременно не влезает |
+| Локальная LLM | `Qwen3.8-27B` — модель GPUStack, **резидентно не стоит** (набор переключается по кейсам, ADR-0007) | в кейсе 05 карта занята стражем `Qwen3Guard-Gen-4B` ≈12,7 GiB → 27B одновременно не влезает |
 | `vm.max_map_count` на k8s-05 | **не выставлено** (требование ES) | `ansible pb-k8s-prep` / sysctl-файл: `vm.max_map_count=262144`, переживает ребут; без этого ES-под падает на старте |
 | Узел 05 | 30,5 GiB allocatable, Firecrawl ≈5 GiB + Kuvasz/Postgres мониторинга ≈1 GiB | `kubectl describe node k8s-05` → Allocatable/Requests; замер после R2 |
 | Каталог MCP | запись `ragflow@1.0.1` опубликована, без `remotes` | `GET /v0/servers` → 6 записей |
@@ -107,7 +107,7 @@ Secret'ы до первого синка Argo.
 | `RAGFLOW_INGESTOR_CONCURRENT_WORKERS` | **1** | один ингестор в поде (решение владельца); параллельность даёт только очередь |
 | `MAX_TASKS_PER_WORKER` | **0** (не перезапускать) | один индекс-прогон за раз; рецикл не нужен, воркер не держит GPU |
 | Таймаут запроса к моделям | `60 c` (эмбеддинг), `30 c` (реранк) | как у OWU; при таймауте — деградация до векторного поиска без реранка |
-| Ключ GPUStack `rag` | allowed-models: `bge-m3`, `bge-reranker-v2-m3`, `Qwen3.8-27B-UD` | ключ не открывает остальные модели стенда |
+| Ключ GPUStack `rag` | allowed-models: `bge-m3`, `bge-reranker-v2-m3`, `Qwen3.8-27B` | ключ не открывает остальные модели стенда |
 | Внешняя генерация | через `llm-svc.` → `ai-token-ratelimit` по конsumer'у + DLP + страж | лимиты и защита — на шлюзе, а не в RAGFlow |
 
 Проверка в R6: один документ 20–30 страниц индексируется за предсказуемое время, в логах видно
@@ -119,7 +119,7 @@ Secret'ы до первого синка Argo.
 |---|---|---|---|
 | Embedding | `bge-m3` (dim 1024) | `https://api.demo-ai-lab.ru/v1` | провайдер «OpenAI-API-compatible», ключ GPUStack `rag` |
 | Rerank | `bge-reranker-v2-m3` | `https://api.demo-ai-lab.ru/v1/rerank` | провайдер rerank того же семейства (схема vLLM: `results[].relevance_score`) |
-| Chat локальный | `Qwen3.8-27B-UD` (128K) | `https://api.demo-ai-lab.ru/v1` | тот же провайдер; **включается только в кейсе 01** (карта свободна) |
+| Chat локальный | `Qwen3.8-27B` (128K) | `https://api.demo-ai-lab.ru/v1` | тот же провайдер; **включается только в кейсе 01** (карта свободна) |
 | Chat внешний | `deepseek-flash` (128K) | `https://llm-svc.demo-ai-lab.ru/v1` | провайдер OpenAI-совместимый, ключ — статический ключ стенда; **обязательный страж** (иначе `503`) |
 
 Ротация и правила — `llm-proxy-spec` (P1–P6) и `gpustack-spec` (G5). Ключи — только в Secret `rag-models`.
@@ -220,7 +220,7 @@ Argo ставит `rag` штатным ApplicationSet'ом с `prune`. Рабо�
 | v1.3 | 2026-12-01 | R5 принят (PDF 30 стр. → 43 чанка; причина 404 — окно `starting` у `bge-m3`); §14.1 — баг апстрима #22570 (SPA шлёт `RSA(Base64(pw))`, Go не декодирует → 109 для любого браузерного входа), обход через base64-хеш и условия отката |
 | v1.4 | 2026-12-01 | §14 — лимит inotify на нодах как причина цикла падений `bge-m3` (индексация вставала на 80 %, 0 чанков); `README.md`/`index.html` проиндексированы (6 и 17 чанков) |
 | v1.1 | 2026-11-25 | сверка с живым стендом: ns `rag` существует и не пуст (§7.1); запись каталога `@1.0.1` без `remotes`; k8s-01 исключён как размещение (23,26 GiB после карв-аута 8G); Σ requests 1,35 CPU / 5,6 GiB; `elastic-password` убран (ES без security); `lan-only-ui` — через `matchRules`; дубли §1.1/§4 и §6/§12 сняты; релизы проверены 25.11 — новее v1.0.0 нет |
-| v1.0 | 2026-11-17 | спека создана: RAGFlow v1.0.0 (Go), без SSO (OSS), встроенный MCP, **один под**: `--api` + `--ingestor` + `--syncer` под supervisor, **движок `elasticsearch` (дефолт upstream, 8.11.3)** — решения владельца 2026-11-17, MinIO внутри стека, модели `bge-m3`/`bge-reranker-v2-m3` (780M) + `Qwen3.8-27B-UD` + `deepseek-flash` через `llm-svc.`, пользователи `admin`/`data`, лимиты батчей как в OWU, размещение — k8s-05; §1.1 — перечень отклонений от upstream |
+| v1.0 | 2026-11-17 | спека создана: RAGFlow v1.0.0 (Go), без SSO (OSS), встроенный MCP, **один под**: `--api` + `--ingestor` + `--syncer` под supervisor, **движок `elasticsearch` (дефолт upstream, 8.11.3)** — решения владельца 2026-11-17, MinIO внутри стека, модели `bge-m3`/`bge-reranker-v2-m3` (780M) + `Qwen3.8-27B` + `deepseek-flash` через `llm-svc.`, пользователи `admin`/`data`, лимиты батчей как в OWU, размещение — k8s-05; §1.1 — перечень отклонений от upstream |
 
 ## 14. Факты развёртывания (01.12)
 

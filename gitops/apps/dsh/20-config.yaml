@@ -29,7 +29,11 @@ data:
             # (references/agent-network-policy.md §2). Внешняя модель — по-прежнему через шлюз (DLP + страж).
             baseURL: http://gpustack-server-cluster-ip.gpustack.svc:30080/v1
             models:
-              - id: Qwen3.8-27B-UD
+              - id: Qwen3.8-27B
+                contextWindow: 131072
+              # Вариант Б кейса 01: Qwen4-35B-A3B Compact на движке Strata
+              # (cases/01-small-model-one-card.md, бэкенд strata-qwen4-custom).
+              - id: Qwen4-35B-A3B-Compact
                 contextWindow: 131072
           llm-svc:
             displayName: llm-svc. (внешняя, DLP + страж)

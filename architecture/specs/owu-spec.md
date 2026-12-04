@@ -3,8 +3,8 @@
 > **Версия:** v1.10 (2026-11-05) · **Статус:** **развёрнуто 2026-10-28 (Argo CD, ns `owu`); O1–O3 сняты;
 > O4–O6 (вход SSO, edge, диалог) сняты по факту 28–29.10; RAG-эмбеддинги и реранк переведены на модели
 > 780M 2026-11-03 (§7.4)**
-> **Цель:** шаг 2 демо — веб-чат к моделям GPUStack для аудитории: вход через Keycloak (SSO), модель
-> `gemma-4-12B` по ключу GPUStack, файлы и чаты в Longhorn.
+> **Цель:** шаг 2 демо — веб-чат к моделям GPUStack для аудитории: вход через Keycloak (SSO), модели
+> сцены по ключу GPUStack, файлы и чаты в Longhorn.
 > **Внешнее имя:** `owu.demo-ai-lab.ru` (LAN — split-DNS на `.230`, снаружи — внешняя VM).
 > **Механизм развёртывания:** Argo CD — каталог `gitops/apps/owu` (Application создаёт ApplicationSet
 > `apps`), helm-релиз внутри Argo-каталога нет: чарт ставится Argo как Helm-source **или** values рендерятся
@@ -25,7 +25,7 @@
 | БД | SQLite (`DATABASE_URL` не задаём) + митигация на сетевом томе: `DATABASE_POOL_SIZE=1`, `DATABASE_SQLITE_PRAGMA_BUSY_TIMEOUT=30000` | у Longhorn сетевой том; с 0.9.0 async-backend даёт `QueuePool limit`/`database is locked` на сетевых ФС |
 | Redis / websocket | `websocket.enabled: true`, `websocket.manager: ""`, `redis.enabled: false` | с одной репликой Redis не нужен; иначе чарт поднимает лишний контейнер `redis` |
 | Ollama и прочие сабчарты | `ollama.enabled: false`, `pipelines.enabled: false`, `tika.enabled: false`, `terminals.enabled: false` | иначе тянется ollama-сабчарт (GPU не отдаём) |
-| LLM-бэкенд | GPUStack: `openaiBaseApiUrl: https://api.demo-ai-lab.ru/v1`, ключ — `openaiApiKeyExistingSecret` (Secret в ns `owu`), `enableOllamaApi=false` | единственный инференс стенда — GPUStack (G0–G7). **Один ключ ко всем моделям — `owu-all`** (id 22, решение владельца 2026-11-02, §7.2): переключение моделей между кейсами не требует перевыпуска ключа; что видно в чате — режет фильтр подключения `model_ids: ["gemma-4-12B", "Qwen3.8-27B-UD"]` (whisper/guard в чат не выставляются). Ключи `owu-gemma` (id 6) и `demo-step2` для OWU не используются (не отзывать без решения), `demo-step2` остаётся у `spk` |
+| LLM-бэкенд | GPUStack: `openaiBaseApiUrl: https://api.demo-ai-lab.ru/v1`, ключ — `openaiApiKeyExistingSecret` (Secret в ns `owu`), `enableOllamaApi=false` | единственный инференс стенда — GPUStack (G0–G7). **Один ключ ко всем моделям — `owu-all`** (id 22, решение владельца 2026-11-02, §7.2): переключение моделей между кейсами не требует перевыпуска ключа; что видно в чате — режет фильтр подключения `model_ids: ["Qwen3.8-27B"]` (whisper/guard в чат не выставляются). Ключи `owu-gemma` (id 6) и `demo-step2` для OWU не используются (не отзывать без решения), `demo-step2` остаётся у `spk` |
 | RAG (эмбеддинги/реранк) | **наши модели 780M в GPUStack через env**: `bge-m3` (dim 1024, `/v1/embeddings`) + `bge-reranker-v2-m3` (`/v1/rerank`, только при гибридном поиске) — §7.4 | локальный `sentence-transformers/all-MiniLM-L6-v2` не тянется (384 dim и CPU); пара живёт на iGPU **k8s-01** |
 | SSO | чарт `sso.enabled: true`, `sso.oidc.*` → `OAUTH_CLIENT_ID/SECRET`, `OPENID_PROVIDER_URL`, `OAUTH_PROVIDER_NAME`; остальное через `extraEnvVars` | рендер проверен по `workload-manager.yaml:386-420` (гейт `sso.oidc.enabled`) |
 | Redirect URI | `https://owu.demo-ai-lab.ru/oauth/oidc/callback` (явно в `OPENID_REDIRECT_URI`) | путь приложения (доки sso/OIDC + Keycloak-туториал) |
@@ -54,7 +54,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://api.demo-ai-lab.ru/v1/models   
 | Стенд | SC `longhorn` (default, r=2), ingressclass `higress`, VIP `.230`, DNS-wildcard, pod-сеть `10.0.0.0/8` маска 24 — `references/service-spec-authoring.md` §1; allocatable и свободная RAM по нодам — `architecture/ARCHITECTURE.md` §5 |
 | DNS | `owu.demo-ai-lab.ru`: LAN → `192.168.10.230`, снаружи → адрес внешней VM. **Отдельную DNS-запись не заводим**, но любой Ingress сразу публикуется наружу |
 | Keycloak | issuer `https://auth.demo-ai-lab.ru/realms/dev`; клиенты сидятся `scripts/keycloak_seed.py`, приватные секреты — `keycloak-clients.local.md`; сейчас есть `gps`, `agent-runtime`, `mcp` |
-| GPUStack | `api.demo-ai-lab.ru`, модели `gemma-4-12B` и `whisper-turbo` в состоянии `RUNNING`; `/v1/*` без ключа → **401** |
+| GPUStack | `api.demo-ai-lab.ru`, резидент карты переключается по кейсам (`cases/README.md`); `/v1/*` без ключа → **401** |
 | Pod-сеть | Cilium cluster-pool `10.0.0.0/8` маска 24 (для trusted-proxies/лимитов) |
 
 **Блокер предусловия:** ключа модели GPUStack нет (`api_keys` — только системные записи). Создаётся
@@ -165,7 +165,7 @@ affinity:
 
 `api.demo-ai-lab.ru` → API Keys → Create → ключ в `gpustack-admin.local.md`.
 Приёмка: `curl -H "Authorization: Bearer $KEY" https://api.demo-ai-lab.ru/v1/models` → `200` и в списке
-`gemma-4-12B`.
+модели стенда (какие сейчас `RUNNING` — `cases/README.md`).
 
 ### O2. Каркас в git + секреты
 
@@ -198,7 +198,7 @@ curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 https://owu.demo-ai-lab.r
 
 ### O6. Приёмка шага
 
-Диалог с `gemma-4-12B` из UI (LAN и снаружи), загрузка файла в чат, ответ по нему; `kubectl -n gpustack
+Диалог с моделью сцены из UI (LAN и снаружи), загрузка файла в чат, ответ по нему; `kubectl -n gpustack
 logs` — запрос дошёл до модели; таймаут ответа фиксируется замером (для репетиции шага 2).
 
 ## 7. Операции
@@ -245,10 +245,8 @@ logs` — запрос дошёл до модели; таймаут ответа
   коде: `open_webui/utils/headers.py: get_headers_and_cookies` → `config.get('headers')` (кастомные
   заголовки накладываются после auth и умеют подстановки вида `{{USER_EMAIL}}`).
 - `model_ids` режет список подключения до нужных моделей — так же из первого подключения убран whisper.
-  Факт 2026-11-02: `api_configs["0"].model_ids = ["gemma-4-12B", "qwen3.8-27b"]`,
-  `api_configs["1"].model_ids = ["deepseek-flash"]`. Модели `qwen3.8-27b` в каталоге GPUStack сейчас
-  **нет** (она не задеплоена), поэтому в списке появится только после её заведения; `gemma-4-12B`
-  видна, когда инстанс запущен.
+  `api_configs["1"].model_ids = ["deepseek-flash"]` — внешняя модель во втором подключении; первое
+  подключение режется до моделей сцены (§7.2).
 - Применение: правка трёх строк `config` в `/app/backend/data/webui.db`, затем
   `kubectl -n owu rollout restart sts/owu-open-webui` — конфиг читается на старте. Бэкап кладём **на PVC**
   (`cp /app/backend/data/webui.db /app/backend/data/webui.db.bak-<ts>`): `/tmp` внутри пода стирается
@@ -263,7 +261,7 @@ logs` — запрос дошёл до модели; таймаут ответа
 
 OWU подключается к GPUStack **одним ключом с доступом ко всем моделям** — `owu-all` (id 22,
 `allowed_model_ids: null`; значение в `gpustack-admin.local.md`). Причина: демо переключает резидентов
-карты между кейсами (gemma ↔ `Qwen3.8-27B-UD`); per-model ключ требовал бы пересборки Access Control и
+карты между кейсами (страж ↔ локальная LLM); per-model ключ требовал бы пересборки Access Control и
 ключа в БД OWU на каждое переключение, а пересборка списка на существующем ключе — грабля «ключ
 внезапно теряет прежние модели» (403 `Not allowed to access model`).
 
@@ -271,8 +269,8 @@ OWU подключается к GPUStack **одним ключом с досту
 - **ключ** (`owu-all`) решает, что OWU *разрешено*; гейт GPUStack и так отдаёт в `/v1/models` только
   реально `RUNNING` модели — переключение кейса = `Start`/`Stop` в GPUStack, OWU подхватывает список сам;
 - **фильтр подключения** `openai.api_configs["0"].model_ids` (webui.db) решает, что *показываем* в чате:
-  сейчас `gemma-4-12B` + `Qwen3.8-27B-UD` + `GLM-OCR` (OCR добавлен 2026-11-06 для кейса 04); ASR/страж
-  в список не вносить;
+  сейчас `Qwen3.8-27B` + `GLM-OCR`; снятая модель в списке фильтра остаётся безвредно — GPUStack
+  её больше не отдаёт; ASR/страж в список не вносить;
 - `beellama-test` (id 21) — только для API-приёмки спеки `architecture/specs/gpustack-custom-backend-spec.md`, OWU им не работает.
 
 Порядок правки — как в §7.1 (правка `config` в webui.db + `rollout restart`), проверка — репликация
@@ -367,7 +365,7 @@ sentence-transformers-моделью: движок `openai` = любой OpenAI-
 Грабли (каждая проверена 03.11):
 
 1. **Ключ в env был чужой.** `Secret owu-secrets/OPENAI_API_KEY` хранил `demo-step2`
-   (модели `gemma-4-12B`, `whisper-turbo`), потому что env применяется только при **первом** старте
+   (модели того набора, `whisper-turbo`), потому что env применяется только при **первом** старте
    (R-O3), а дальше OWU живёт на ключе из БД (`owu-all`). Эмбеддинги с этим ключом отвечали
    `403 Not allowed to access model bge-m3`. Лечение: `OPENAI_API_KEY` = `owu-all` (значение из
    `gpustack-admin.local.md`), после чего env и БД согласованы; `RAG_OPENAI_API_KEY` наследует его.

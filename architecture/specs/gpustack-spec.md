@@ -29,7 +29,7 @@
 | RuntimeClass | `nvidia` → handler `nvidia`, **объект создаём сами** (чарт его не создаёт; NodeFeatureRule чарт тоже не создаёт — метку GPU ставит NFD-правило F4) | рендер чарта: `runtimeClassName: nvidia`, объекта нет (§2) |
 | containerd | drop-in для handler `nvidia` в **схеме version 3** (`io.containerd.cri.v1.runtime`) | **измерено: сейчас handler отсутствует** — старый `99-nvidia.toml` (version 2) containerd 2.2.1 не применяет (§2, R-G1) |
 | Бэкенд | только раннер каталога `gpustack/runner:cuda13.0-vllm0.25.1` (8.82 GiB сжатым, ~20.5 ГБ на диске, digest `sha256:f60f9b62e661801f84ffe1b78201574feeb7e5b9b9fc62299c1d070bc2aa0fe2`) | драйвер 595.99.02 → CUDA 13.x; llama-box/GGUF/кастомный llama.cpp исключены решением владельца |
-| Модели | по **ADR-0007** (рев. 2026-11-02): на 5070 Ti набор **переключается по кейсам** (`cases/README.md`), резидентного набора нет. Вне сцены — чат `google/gemma-4-12B-it-qat-w4a16-ct` (QAT W4A16, 9.59 GiB, **util 0.68**, ctx 8192) + ASR `openai/whisper-large-v3-turbo` (BF16, 1.51 GiB, util 0.15, ctx 448); страж `Qwen3Guard-Gen-4B` (`util 0.80`) — тоже на 5070 Ti (в кейсе 03 исполняет `0.6B`); `bge-m3` и реранк — на 780M (кастомный бэкенд, **§4.6**, проверено 2026-11-03); страж на 780M не ставится. `Qwen3-14B-AWQ` из набора **снят владельцем 2026-10-25** | замер 02.11.2026: чат 12 668 + ASR 2 294 = 14 943 из 16 303 MiB — всего на карте (замер-оф-рекорд: слагаемые не дают суммы, учтён оверхед раннеров); при util 0.75 ASR падает по OOM |
+| Модели | по **ADR-0007** (рев. 2026-12-05): на 5070 Ti набор **переключается по кейсам** (`cases/README.md`), резидентного набора нет; ASR `openai/whisper-large-v3-turbo` (BF16, 1.51 GiB, util 0.15, ctx 448) — в наборе кейса 03; страж `Qwen3Guard-Gen-4B` (`util 0.80`) — на 5070 Ti (в кейсе 03 исполняет `0.6B`); `bge-m3` и реранк — на 780M (кастомный бэкенд, **§4.6**, проверено 2026-11-03); страж на 780M не ставится. Локальный чат вне сцен **снят** 2026-12-05 (модель, маршрут, веса), `Qwen3-14B-AWQ` снят владельцем 2026-10-25 | замер 02.11.2026 (чат + ASR, 14 943 из 16 303 MiB) — история: чата на карте больше нет |
 | Хранилище моделей | hostPath `/var/lib/gpustack` на k8s-04 (`worker.dataDir`), каталоги `<repo-slug>/` (каталог целиком: шарды + конфиги) | склада предзагрузки нет (снят 2026-10-24) — веса скачиваются с HF на консоли и кладутся на ноду по LAN на подготовке |
 | Публикация | свой Ingress + `Certificate` в ns `gpustack` → `api.demo-ai-lab.ru`; ингресс чарта **выключен** (`server.ingress.hostname: null`) | сертификат в values = серт в git (запрещено, §8 AGENTS); правило E-серии — TLS в namespace Ingress'а |
 | SSO | клиент Keycloak `gps` (confidential), redirect строго `<server-url>/auth/oidc/callback`; API-путь `/v1/*` — по ключу GPUStack, не по SSO | `architecture/endpoints.md`; **включён 2026-10-28 (G7)**: `GPUSTACK_OIDC_*` в `server.environmentConfig` + Secret `gpustack-oidc`; новые SSO-пользователи создаются **сразу активными** (рев. 2026-11-06: `GPUSTACK_EXTERNAL_AUTH_DEFAULT_INACTIVE=false`) |
@@ -66,7 +66,7 @@ helm version; helm list -A; kubectl get applications -n argocd
 | TLS/внешний путь | `ClusterIssuer letsencrypt-wildcard` → **Ready**; `certificate demo-wildcard` в `demo-test` Ready; `dig @1.1.1.1 api.demo-ai-lab.ru` → A-запись зоны (адрес внешней VM), `dig @192.168.10.1` → `192.168.10.230` | новый хост заводить не нужно (E5/E7), нужен только Ingress + свой `Certificate` |
 | Argo CD | приложения `infra`, `root-app` — `Synced/Healthy`; `argocd-repo-server` = `quay.io/argoproj/argocd:v3.5.5` | манифесты G6 идут через существующий ApplicationSet |
 | Пространство `gpustack` | отсутствует | конфликтов имён нет |
-| Сеть до интернета с 04 | `huggingface.co` и `registry-1.docker.io` отвечают (307/401), канал площадки 4–6 МБ/с | первой загрузке чата `gemma-4-12B` (9.59 GiB ≈ 10.3 GB) ≈ 30–45 мин, раннера (20.5 ГБ) — часы: прогревать заранее (R-G7) |
+| Сеть до интернета с 04 | `huggingface.co` и `registry-1.docker.io` отвечают (307/401), канал площадки 4–6 МБ/с | первой загрузке чата (9.59 GiB ≈ 10.3 GB) ≈ 30–45 мин, раннера (20.5 ГБ) — часы: прогревать заранее (R-G7) |
 
 ## 3. Секреты и приватные файлы
 
@@ -214,12 +214,11 @@ version = 3
 - Веса кладутся на k8s-04 в `/var/lib/gpustack/models/<repo-slug>/` (каталог целиком: шарды + конфиги;
   один файл не годится — vLLM собирает модель из каталога).
 - Регистрация в UI: `Catalog` → GPUStack-модель, либо источник `local_path` в кастомном каталоге
-  (`source: local_path`, `local_path: /var/lib/gpustack/models/gemma-4-12B-it-qat-w4a16-ct` — схема каталога 2.2).
+  (`source: local_path`, `local_path: /var/lib/gpustack/models/<repo-slug>` — схема каталога 2.2).
   Не угадывать путь: имя страницы/поля зафиксировать фактом при первом входе.
-- Параметры деплоя чата (ADR-0007, 15.93 GiB VRAM): `--max-model-len 8192`,
-  `--gpu-memory-utilization 0.68`, `--served-model-name gemma-4-12b`; ASR — `whisper-large-v3-turbo`,
-  `--max-model-len 448`, util 0.15. 32k контекст в 15.93 GiB не влезает (KV gemma-4-12B — 384 KiB/токен,
-  48 слоёв: 8 full + 40 sliding) — не выставлять. Страж не на 780M: с 2026-11-02 он на 5070 Ti
+- Параметры деплоя ASR (`ADR-0007`): `whisper-large-v3-turbo`, `--max-model-len 448`, util 0.15. Чат
+  вне сцен не держим: резервный чат снят 2026-12-05, локальная LLM — `Qwen3.8-27B` кейса 01
+  (`gpustack-custom-backend-spec.md`). Страж не на 780M: с 2026-11-02 он на 5070 Ti
   (`Qwen3Guard-Gen-4B`, util 0.80; исполнитель кейса 03 — `0.6B`) — ADR-0007 рев. 2026-11-02.
 
 ### 4.6. Негенеративные модели на 780M узла k8s-01 (RAG, кейс 05) — ✅ принято 2026-11-04
@@ -261,7 +260,7 @@ version = 3
    дальше даёт глухое `No suitable workers` без указания причины (при свободных 6 ГиБ VRAM и 17.9 ГиБ RAM).
    Правильный ключ — `rocm:0`, он стабилен.
    Отдельно: **брони VRAM в GPUStack ключуются тем же `index`**, а он `0` у обеих карт — поэтому claim
-   работающего custom-бэкенда (у `Qwen3.8-27B-UD` это плоская оценка 2 ГиБ) учитывается и на NVIDIA, и
+   работающего custom-бэкенда (у `Qwen3.8-27B` это плоская оценка 2 ГиБ) учитывается и на NVIDIA, и
    на 780M одновременно (`allocated` на обеих картах одинаковый). Пока 27B работает, у 780M «отсутствуют»
    эти 2 ГиБ; уходят только с его остановкой — планировать бюджет 780M с этой поправкой.
 2. **Флаги — только через `backend_parameters`.** Per-model `run_command` для кастомного бэкенда
@@ -332,7 +331,7 @@ version = 3
 | Админ | `admin` + bootstrap-пароль из лога; пароль сменён, лежит в `gpustack-admin.local.md` | вход в UI |
 | Кластер | `kubernetes` (default) — GPUStack сам создаёт кластер при установке чартом | UI → `Clusters`: кластер `Default` |
 | Воркеры | `k8s-04` — GPU (16 311 MiB), `k8s-01` — CPU | UI → `Workers`: две записи `Online` |
-| Модель LLM | `gemma-4-12B-it-qat-w4a16-ct`, vLLM, `max-model-len 8192`, util 0.68 | UI → статус `Running`; Playground отвечает |
+| Модель LLM | `Qwen3.8-27B` (custom backend `beellama-custom`), 128K — кейс 01 | UI → `Running`; `POST /v1/chat/completions` отвечает |
 | ASR | `whisper-large-v3-turbo`, util 0.15, ctx 448 (`/v1/audio/transcriptions`) | транскрипция короткого файла |
 | Эмбеддинги | `bge-m3` — на 780M (ADR-0007), в наборе 5070 Ti её нет | `/v1/embeddings` через iGPU-эндпоинт |
 | Ключи API | один ключ на демо-потребителя (`owu`, `rag`, `hm`, `dsh`) с квотой | UI → `API Keys` |
@@ -419,11 +418,10 @@ ssh "$NODE04" 'sudo ctr -n k8s.io images pull docker.io/gpustack/gpustack:v2.2.3
   sudo ctr -n k8s.io images pull docker.io/gpustack/runner:cuda13.0-vllm0.25.1'
 ssh "$NODE04" 'sudo ctr -n k8s.io images ls -q | grep -E "gpustack|runner"'
 
-# веса — каталогами, не файлами. Набор 5070 Ti по ADR-0007: чат 9.59 + ASR 1.51 = 11.10 GiB.
+# веса — каталогами, не файлами. Набор 5070 Ti по ADR-0007: ASR 1.51 GiB (чат снят 2026-12-05).
 # Качаем НА КОНСОЛИ, кладём по LAN.
 # На ноде нет python-пакета huggingface_hub (замер 2026-10-24) — путь «скачать на 04 python-ом» не работает.
 ssh "$NODE04" 'sudo install -d -o "$USER" -g "$USER" /var/lib/gpustack/models'
-hf download google/gemma-4-12B-it-qat-w4a16-ct --local-dir /tmp/weights/gemma-4-12B-it-qat-w4a16-ct
 hf download openai/whisper-large-v3-turbo --local-dir /tmp/weights/whisper-large-v3-turbo
 rsync -a --info=progress2 /tmp/weights/ "$NODE04":/var/lib/gpustack/models/
 ssh "$NODE04" 'ls -la /var/lib/gpustack/models/'
@@ -483,50 +481,33 @@ kubectl -n gpustack logs ds/gpustack-worker-nvidia --tail=50
    затем рестарт пода Higress-шлюза на 02/03 → `curl -sk https://echo.demo-ai-lab.ru/` обязан остаться 200
    (шлюз не должен ждать плагины из ns `gpustack`). Возврат: `--replicas=1`.
 
-### G5. Чат-модель (`gemma-4-12B`) и ASR через UI
+### G5. ASR через UI (`whisper-turbo`)
 
 Действия в UI (скриптового деплоя не даём — admin-ключа нет):
 
-1. `Catalog` → `google/gemma-4-12B-it-qat-w4a16-ct`, либо источник `local_path` =
-   `/var/lib/gpustack/models/gemma-4-12B-it-qat-w4a16-ct`.
-2. Backend — `vLLM` (раннер `cuda13.0-vllm0.25.1`), **`--max-model-len 8192`**, **`--gpu-memory-utilization 0.68`**;
-   реплика 1, GPU `k8s-04:cuda:0`. Уточнение от 28.10.2026: `--max-model-len` память **не освобождает**
-   (vLLM резервирует по util-фракции), поэтому вместе с ASR чат идёт на 0.68 — иначе vox-box падает
-   `CUDA failed with error out of memory`.
-   **Контекст 8192 (28.10.2026):** 4096 не хватало саммари Speakr (транскрипт 24-мин записи ≈4,5k токенов
-   + ответ) — vLLM отвечал `400 max_tokens=5000 cannot be greater than max_model_len` и запись уходила
-   в FAILED. На 8192 при util 0.68 модель стартует, KV хватает: замер `nvidia-smi` — чат 12 632 MiB +
-   ASR 2 296 MiB = **14 943 из 16 311 MiB**, свободно 1 368. Память от `max-model-len` не растёт
-   (KV режется фракцией util), поэтому ASR рядом по-прежнему жив.
-   **Тул-коллинг (28.10.2026):** в `backend_parameters` добавлены `--enable-auto-tool-choice` и
-   `--tool-call-parser gemma4`. Без них vLLM отвечает `400 "auto" tool choice requires
-   --enable-auto-tool-choice and --tool-call-parser to be set` на любой запрос с `tools` +
-   `tool_choice: "auto"` — а так ходит Open WebUI (`owu`), который прикладывает свои встроенные
-   инструменты к каждому чату, поэтому падал даже обычный диалог. Парсер `gemma4` есть в раннере
-   0.25.1 (`vllm/tool_parsers/__init__.py`, рядом `hermes`, `functiongemma`, …). Проверка:
-   `POST /v1/chat/completions` с `tools` + `tool_choice: auto` → 200, модель отдаёт `tool_calls`
-   (`finish_reason: tool_calls`); стрим с инструментами тоже 200.
-   **Правка модели через API подхватывается только пересозданием инстанса**: `PUT /v2/models/1`
-   с новыми `backend_parameters` (и `source`/`name` в теле) меняет конфиг, но работающий под не
-   трогает — нужен `replicas: 0`, затем `replicas: 1` (перезагрузка весов ~1,5–2 мин, чат недоступен).
-3. ASR: `whisper-large-v3-turbo-int8` (CT2, 0.81 GB), backend `VoxBox`, `worker_selector {worker-name: k8s-04}`
+1. `whisper-large-v3-turbo-int8` (CT2, 0.81 GB), backend `VoxBox`, `worker_selector {worker-name: k8s-04}`
    **без `gpu_selector`** — на смешанной ноде ручной `k8s-04:cuda:0` валидация отвергает (у AMD 780M и
    RTX 5070 Ti на 04 оба `index: 0`, `validate_gpu` находит AMD и отвечает «only on NVIDIA GPUs»).
    **`source` модели должен быть `local_path`** (путь на int8-каталог): если стоит `source: huggingface`
    (`Systran/faster-whisper-large-v3`, `filename: null`), VoxBox получает путь HF-кэша, которого на ноде
    нет, и падает `Model isn't supported` / `Error loading Dia config: … config.json` — инстанс уходит в
    `error: Inference server exited or unhealthy` (диагностировано 2026-11-06).
-4. Дождаться `Running` (первый старт тянет раннер, если он не прогрет — часы, а не минуты; это G2).
+2. `--max-model-len 448`, util 0.15. Дождаться `Running` (первый старт тянет раннер, если он не прогрет —
+   часы, а не минуты; это G2).
+
+Чата в этом шаге больше нет: резервный чат снят 2026-12-05 (модель, маршрут `/v1` и веса удалены),
+единственная локальная LLM — `Qwen3.8-27B` в кейсе 01 (`gpustack-custom-backend-spec.md`).
 
 **Приёмка:**
 
 ```bash
-kubectl -n gpustack get deploy,pod | grep -iE 'gemma|whisper'   # поды моделей Running
+kubectl -n gpustack get deploy,pod | grep -i whisper   # под Running
 ssh "$NODE04" 'nvidia-smi --query-gpu=memory.used --format=csv,noheader'
-#   ожидание: ~13–14 GiB занято (чат 11.6 + ASR 2.3), 0 MiB — модель не поднялась
+#   ожидание: ~2.3 GiB занято; 0 MiB — модель не поднялась
 ```
-Playground в UI отвечает осмысленно; в логе модели нет `CUDA out of memory` / `no kernel image` (R-G4).
-Рестарт пода модели → снова `Running` (модель не перекачивается — веса локальные).
+Транскрипция короткого файла через `/v1/audio/transcriptions` → 200; в логе модели нет
+`CUDA out of memory` / `no kernel image` (R-G4). Рестарт пода модели → снова `Running`
+(веса локальные, не перекачиваются).
 
 ### G6. Публикация `api.demo-ai-lab.ru`
 
@@ -596,7 +577,7 @@ kubectl -n gpustack get pods -o wide
 4. Снапшот Longhorn тома сервера снят (перед демо) — `kubectl -n longhorn-system get snapshots.longhorn.io`.
 5. Диск k8s-04: `ssh "$NODE04" 'df -h / /var/lib/longhorn'` — свободно на `/` ≥ 10 ГБ (R-G5).
 6. Проверка по слоям готовности (образы, модели, прерогативы фичи, маршруты) —
-   `architecture/specs/health-check-spec.md`; сценарий кейса на этой модели — `cases/01-27b-one-card.md`.
+   `architecture/specs/health-check-spec.md`; сценарий кейса на этой модели — `cases/01-small-model-one-card.md`.
 
 ## 7. Операции
 
@@ -649,7 +630,7 @@ kubectl -n gpustack get pods -o wide
    (требует правки `AppProject.sourceRepos` и вложенного app-of-apps). *(Рекомендация: helm; adoption — отдельной задачей.)*
 2. **PVC сервера:** 20Gi (рекомендация) vs дефолт 100Gi. *(20Gi: встроенная БД + метаданные.)*
 3. **Размещение сервера:** пара 02/03 (рекомендация) vs k8s-01. *(02/03 — лёгкие сервисы по ADR-0003; 04 исключён — там GPU и Argo.)*
-4. **Модельный набор:** закрыт ADR-0007 (рев. 2026-11-02) — набор 5070 Ti переключается по кейсам (`cases/README.md`); вне сцены `gemma-4-12B` + ASR `whisper-large-v3-turbo`; `Qwen3-14B-AWQ` снят владельцем 2026-10-25; `bge-m3`/реранк — на 780M, страж — `Qwen3Guard-Gen-4B` на 5070 Ti. Дисковое ограничение снято расширением LV (R-G5).
+4. **Модельный набор:** закрыт ADR-0007 (рев. 2026-12-05) — набор 5070 Ti переключается по кейсам (`cases/README.md`), вне сцены на карте ничего не держится (резервный чат снят той же ревизией); `Qwen3-14B-AWQ` снят владельцем 2026-10-25; `bge-m3`/реранк — на 780M, страж — `Qwen3Guard-Gen-4B` на 5070 Ti. Дисковое ограничение снято расширением LV (R-G5).
 5. **Транспорт образов:** только прямой pull с ноды (склада и локального зеркала нет — решение 2026-10-24).
    *(Прогрев: `ctr -n k8s.io images pull` нужных образов + разовая загрузка весов ДО `helm install`, иначе первый старт
    висит в `ImagePullBackOff` и красит health-gate. Поднять локальный реестр — отдельное решение, если
@@ -659,7 +640,7 @@ kubectl -n gpustack get pods -o wide
 ## 10. Связанные документы и история версий
 
 - `architecture/specs/health-check-spec.md` — проверка готовности стенда слоями (образы, модели, прерогативы).
-- `cases/01-27b-one-card.md` — сценарий кейса на этой модели (27B, BeeLlama custom backend).
+- `cases/01-small-model-one-card.md` — сценарий кейса на этой модели (27B, BeeLlama custom backend).
 - `references/gpu-scheduling-options.md` — почему GPUStack, а не голый device plugin/KAI.
 - `adr/adr-0001-higress-as-sole-ingress.md` — единственный ingress-контроллер (отсюда `higress-core.enabled=false`).
 - `adr/adr-0003-three-control-planes.md` — роли узлов (01 — компьют, 02/03 — ingress, 04 — GPU).
@@ -674,6 +655,7 @@ kubectl -n gpustack get pods -o wide
 
 | Версия | Дата | Что |
 |---|---|---|
+| v1.18 | 2026-12-05 | резервный чат удалён (модель, маршрут `/v1`, веса 9.6 GB): §1 и §4.5 без чата вне сцен, G5 — только ASR, тул-коллинг и параметры чата убраны |
 | v1.17 | 2026-11-14 | GitOps-контур ns доделан: values пяти вспомогательных helm-релизов — в `gitops/infra-apps/gpustack/values/`, helm-записи основного релиза удалены (остаётся Argo); сами вспомогательные осознанно остаются helm — ADR-0011 рев. |
 | v1.16 | 2026-11-14 | Релиз переведён под Argo CD (kustomize `helmCharts` + патчи, секреты скриптом); adopt: 31 объект, `kubectl diff` пуст, sync 6 с, STS `generation` 16 → 16 (§4.1–4.3, ADR-0011) |
 | v1.15 | 2026-11-06 | Новый §4.7: рестарт kubelet обнуляет GPU-ресурсы узла (`nvidia.com/gpu: 0`, `cannot allocate unregistered device`) — лечение: перезапуск device-manager + `Stop → Start` инстанса; тот же эффект на AMD k8s-01 |
@@ -683,7 +665,7 @@ kubectl -n gpustack get pods -o wide
 | v1.11 | 2026-11-03 | Новый §4.6: RAG-пара на 780M кастомным бэкендом `vllm-rocm-igpu-custom`; грабля — первый `Start` с дефолтным `util 0.9` вешает ноду |
 | v1.10 | 2026-11-02 | План демо (файл `references/demo-plan` расформирован и удалён), установочные грабли перенесены в спеку; G8 п.6 «репетиция» заменён проверкой по слоям (`health-check-spec`) |
 | v1.9 | 2026-10-28 | `--max-model-len` 4096 → 8192 под саммари Speakr; замер 14 943/16 311 MiB, оба инстанса `running` |
-| v1.8 | 2026-10-28 | Тул-коллинг чат-модели: `--enable-auto-tool-choice` + `--tool-call-parser gemma4` (иначе `400` на `tool_choice: auto` от OWU); применяется только пересозданием инстанса |
+| v1.8 | 2026-10-28 | Тул-коллинг чат-модели: `--enable-auto-tool-choice` + `--tool-call-parser` под чат-модель (иначе `400` на `tool_choice: auto` от OWU); применяется только пересозданием инстанса |
 | v1.7 | 2026-10-28 | Резервная модель убрана (решение владельца): набор 5060 Ti — чат + ASR резидентно, веса ≈16.3 ГБ вместо 24.8 |
 | v1.6 | 2026-10-28 | Установка закрыта, G0–G7: SSO через Keycloak (`gps`, realm `dev`), `util 0.68`/`max-model-len 4096`, ASR без `gpu_selector` (vox-box отвергает ручной выбор GPU) |
 | v1.5 | 2026-10-27 | Набор по ADR-0007: `Qwen3-14B/8B-AWQ` сняты, диск k8s-04 150 → 210 GB |
