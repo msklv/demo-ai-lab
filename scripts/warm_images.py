@@ -47,6 +47,8 @@ REQUIRED: dict[str, list[tuple[str, float, str]]] = {
          "whisper-turbo, VoxBox (кейс 03)"),
         ("nvidia/cuda:13.3.0-runtime-ubuntu24.04", 1.5,
          "custom backends кейса 01: beellama-custom (Qwen3.8-27B) и strata-qwen4-custom (Qwen4-35B-A3B-Compact)"),
+        ("docker.io/vllm/vllm-openai:v0.20.1-x86_64", 8.2,
+         "GLM-OCR, vllm-custom (кейс 04)"),
     ],
     "k8s-01": [
         ("docker.io/gpustack/runner:rocm7.2-vllm0.25.1", 11.8,
